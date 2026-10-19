@@ -1,4 +1,5 @@
 import { KanbanScopeSwitch } from './KanbanScopeSwitch'
+import { BoardModeSwitch } from './BoardModeSwitch'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KanbanColumnCategory, KanbanLabel, KanbanSavedView, KanbanViewQuery, ProjectKanban } from '@shared/types'
 import { deleteView, renameView, sameViewQuery, saveView, updateView, viewQuery } from '@shared/kanban-views'
@@ -1031,6 +1032,7 @@ export const KanbanView = memo(function KanbanView({
         <span className="kanban-header__dot" style={{ background: projectColor }} />
         <span className="kanban-header__name">{projectName}</span>
         <KanbanScopeSwitch scope="project" />
+        <BoardModeSwitch />
         {progress && (
           <span
             className="kanban-progress"

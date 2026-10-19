@@ -2,15 +2,19 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { TaskBoard } from './TaskBoard'
+import { TaskBoard, TaskBoardGate } from './TaskBoard'
+import { BoardModeSwitch } from './BoardModeSwitch'
 import { DEFAULT_SETTINGS, type Project } from '@shared/types'
 import { unavailableTasks, taskAttention, type TaskRecord, type TaskApi } from '@shared/tasks'
 import { useSettings } from '../../state/settings'
 import { useAgentStatus } from '../../state/agentStatus'
+import { useProjects } from '../../state/projects'
+import { useViewMode } from '../../state/viewMode'
 import { runBoardKey } from '../../lib/boardKeys'
 import { resetDialogStack } from '../dialog-stack'
 
 vi.mock('./KanbanScopeSwitch', () => ({ KanbanScopeSwitch: () => null }))
+vi.mock('../LiveLinkChip', () => ({ projectSessionSource: () => 'local' }))
 vi.mock('./ReadinessPanel', () => ({ ReportView: () => <p>Frozen verification evidence</p>, ReportEditor: () => <p>Verification editor</p> }))
 let root: Root, host: HTMLDivElement, api: TaskApi, tasks: TaskRecord[], listener: (id: string) => void
 const project: Project = { id: 'p', name: 'Project', cwd: '/local/project', nodes: [], color: '#fff', viewport: { x: 0, y: 0, zoom: 1 } }
@@ -30,9 +34,63 @@ beforeEach(() => {
     act: vi.fn(async (_p, id, _rev, action) => ({ ok: true as const, value: tasks.find(t => t.id === id)! })), onChanged: cb => { listener = cb; return () => {} } }
   Object.assign(window, { nodeTerminal: { tasks: api, settings: { save: async () => {} }, githubIssues: { pullStatus: async () => ({ pulls: [], stale: false }) }, shell: { openExternal: vi.fn() } } })
   useSettings.setState({ settings: { ...DEFAULT_SETTINGS } }); useAgentStatus.setState({ byId: {} }); resetDialogStack()
+  useProjects.setState({ projects: [project], activeProjectId: project.id })
+  useViewMode.getState().clearCardRequest()
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
-afterEach(() => { act(() => root.unmount()); host.remove(); resetDialogStack(); vi.unstubAllGlobals() })
+afterEach(async () => { act(() => root.unmount()); window.nodeTerminal.settings.save = async () => {}; await useSettings.getState().flush().catch(() => {}); host.remove(); resetDialogStack(); useProjects.setState({ projects: [], activeProjectId: '' }); vi.unstubAllGlobals() })
+
+async function mountGate(global = false) {
+  await act(async () => root.render(<TaskBoardGate projectId={project.id} global={global} onOpenNode={vi.fn()}>
+    <div data-session-board><BoardModeSwitch /><p>Existing session history</p></div>
+  </TaskBoardGate>))
+}
+
+it('offers Tasks before opt-in, publishes settings before loading tasks, and can switch back without disabling', async () => {
+  let saved!: () => void
+  window.nodeTerminal.settings.save = vi.fn(() => new Promise<void>(resolve => { saved = resolve }))
+  await mountGate()
+  expect(button('Sessions').getAttribute('aria-pressed')).toBe('true')
+  expect(button('Tasks').title).toContain('Project')
+  expect(api.list).not.toHaveBeenCalled()
+  await click(button('Tasks'))
+  expect(button('Tasks').disabled).toBe(true)
+  expect(api.list).not.toHaveBeenCalled()
+  expect(window.nodeTerminal.settings.save).toHaveBeenCalledWith(expect.objectContaining({ taskBoards: { p: { enabled: true, maxConcurrent: 1 } } }))
+  await act(async () => { saved() })
+  expect(api.list).toHaveBeenCalledWith('p')
+  expect(button('Tasks').getAttribute('aria-pressed')).toBe('true')
+  await click(button('Sessions'))
+  expect(host.querySelector('[data-session-board]')).not.toBeNull()
+  expect(useSettings.getState().settings.taskBoards?.p.enabled).toBe(true)
+  window.nodeTerminal.settings.save = vi.fn(async () => {})
+  await click(button('Tasks'))
+  expect(host.querySelector('.task-board')).not.toBeNull()
+})
+
+it('keeps the session board and explains a failed opt-in', async () => {
+  window.nodeTerminal.settings.save = vi.fn(async () => { throw new Error('Disk unavailable') })
+  await mountGate(); await click(button('Tasks'))
+  expect(host.querySelector('[data-session-board]')).not.toBeNull()
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Disk unavailable')
+  expect(useSettings.getState().settings.taskBoards?.p.enabled).toBe(false)
+  expect(api.list).not.toHaveBeenCalled()
+})
+
+it('enables only the current local project from the all-project board', async () => {
+  useProjects.setState({ projects: [{ ...project, id: 'other' }, project] })
+  await mountGate(true); await click(button('Tasks'))
+  expect(useSettings.getState().settings.taskBoards).toEqual({ p: { enabled: true, maxConcurrent: 1 } })
+  expect(api.list).toHaveBeenCalledWith('p')
+  expect(api.list).not.toHaveBeenCalledWith('other')
+})
+
+it('keeps unsupported SSH projects on the session board without an enable button', async () => {
+  useProjects.setState({ projects: [{ ...project, ssh: { server: { host: 'box', user: 'user' } as never, remoteCwd: '/repo' } }] })
+  await mountGate()
+  expect(host.querySelector('[aria-label="Board mode"]')).toBeNull()
+  expect(host.querySelector('[data-session-board]')).not.toBeNull()
+})
 
 it('creates a task brief with criteria and optional planning, then opens its summary', async () => {
   await mount(); await click(button('+ New task'))

@@ -1,7 +1,9 @@
 # Task board (Desktop, opt in)
 
-Enable **Project settings → Task board** for each local project. The existing board shortcut
-(Cmd/Ctrl+Shift+B) then opens Tasks. **Session view** opens the original board, with its custom
+Select **Tasks** in the board toolbar to enable the task board for the current local project.
+The **Sessions / Tasks** switch stays visible in both modes. You can also enable it in
+**Settings → Projects → project name → Task board** (search for “Task board”). The existing board
+shortcut (Cmd/Ctrl+Shift+B) then opens Tasks. **Sessions** opens the original board, with its custom
 columns, saved views, comments and per-session readiness reports. Turning the feature off leaves
 task files and sessions intact. SSH, relay, Server Edition and iOS retain the session workflow.
 

@@ -73,6 +73,10 @@ const ROWS = {
   kanbanWorkflow: {
     title: 'Kanban task workflow',
     keywords: ['kanban', 'planning', 'plan', 'approval', 'testing', 'todo', 'automation', 'workflow']
+  },
+  taskBoard: {
+    title: 'Task board',
+    keywords: ['kanban', 'tasks', 'acceptance', 'queue', 'concurrent', 'evidence']
   }
 } satisfies Record<string, SettingsSearchEntry>
 
@@ -386,7 +390,7 @@ function EditableProjectSection({
       <SearchableRow {...ROWS.kanbanWorkflow}>
         <KanbanWorkflowSettings project={project} />
       </SearchableRow>
-      <SearchableRow title="Task board" keywords={['kanban', 'tasks', 'acceptance', 'queue', 'concurrent', 'evidence']}>
+      <SearchableRow {...ROWS.taskBoard}>
         <TaskBoardSettings project={project} />
       </SearchableRow>
     </SettingsSection>

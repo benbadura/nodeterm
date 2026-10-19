@@ -19,6 +19,7 @@ import { ReportEditor, ReportView } from './ReadinessPanel'
 import type { KanbanSession } from './KanbanView'
 import { registerBoardKeys, type BoardKeyAction } from '../../lib/boardKeys'
 import { openDialogCount, useDialogStack } from '../dialog-stack'
+import { BoardModeContext, BoardModeSwitch } from './BoardModeSwitch'
 
 // One board is the workspace; the inspector owns decisions. Color conveys status only.
 export function TaskBoardGate({ projectId, global = false, sessions = [], onOpenNode, children }: {
@@ -28,12 +29,37 @@ export function TaskBoardGate({ projectId, global = false, sessions = [], onOpen
   const all = useProjects(s => s.projects)
   const preferences = useSettings(s => s.settings.taskBoards)
   const [legacy, setLegacy] = useState(false)
+  const [enabling, setEnabling] = useState(false)
+  const [enableError, setEnableError] = useState('')
   useEffect(() => setLegacy(false), [projectId, global])
-  const projects = useMemo(() => all.filter(p => (!global ? p.id === projectId : !p.closed) && !p.ssh && !p.remote && !p.unavailable && p.cwd &&
-    !isBrowserRuntime() && projectSessionSource(p.id) === 'local' && taskBoardPreference({ taskBoards: preferences }, p.id).enabled), [all, preferences, projectId, global])
-  if (!projects.length) return <>{children}</>
-  if (legacy) return <><button className="task-return" onClick={() => setLegacy(false)}>← Task board</button>{children}</>
-  return <TaskBoard key={`${global}:${projectId}`} projects={projects} sessions={sessions} global={global} onLegacy={nodeId => { setLegacy(true); if (nodeId) useViewMode.getState().requestCard(nodeId) }} onOpenNode={onOpenNode} />
+  const eligible = useMemo(() => all.filter(p => (!global ? p.id === projectId : !p.closed) && !p.ssh && !p.remote && !p.unavailable && p.cwd &&
+    !isBrowserRuntime() && projectSessionSource(p.id) === 'local'), [all, projectId, global])
+  const projects = useMemo(() => eligible.filter(p => taskBoardPreference({ taskBoards: preferences }, p.id).enabled), [eligible, preferences])
+  const target = eligible.find(p => p.id === projectId) ?? eligible[0]
+  const taskMode = projects.length > 0 && !legacy && !enabling
+  const choose = async (mode: 'sessions' | 'tasks') => {
+    if (mode === 'sessions') { setLegacy(true); setEnableError(''); return }
+    if (enabling || !target) return
+    setEnabling(true); setEnableError('')
+    const optIn = projects.length === 0
+    const settings = useSettings.getState()
+    if (optIn) settings.update({ taskBoards: { ...settings.settings.taskBoards, [target.id]: { ...taskBoardPreference(settings.settings, target.id), enabled: true } } })
+    try {
+      // Publish the opt-in before TaskBoard mounts: its first list request is gated in main.
+      await useSettings.getState().flush()
+      setLegacy(false)
+    } catch (e) {
+      if (optIn) {
+        const current = useSettings.getState()
+        current.update({ taskBoards: { ...current.settings.taskBoards, [target.id]: { ...taskBoardPreference(current.settings, target.id), enabled: false } } })
+        await current.flush().catch(() => {})
+      }
+      setLegacy(true); setEnableError(`Could not enable the task board. ${message(e)}`)
+    } finally { setEnabling(false) }
+  }
+  return <BoardModeContext.Provider value={target ? { mode: taskMode ? 'tasks' : 'sessions', busy: enabling, error: enableError, enableProject: !projects.length ? target.name : undefined, choose: mode => { void choose(mode) } } : null}>
+    {taskMode ? <TaskBoard key={`${global}:${projectId}`} projects={projects} sessions={sessions} global={global} onLegacy={nodeId => { setLegacy(true); if (nodeId) useViewMode.getState().requestCard(nodeId) }} onOpenNode={onOpenNode} /> : children}
+  </BoardModeContext.Provider>
 }
 
 type Row = { project: Project; task: TaskRecord }
@@ -126,13 +152,12 @@ export function TaskBoard({ projects, sessions, global, onLegacy, onOpenNode }: 
   useEffect(() => registerBoardKeys(action => keyboard.current(action)), [])
   return <section className="task-board" aria-label="Task board">
     <header className="task-board__header"><div><span className="task-eyebrow">{global ? 'All local projects' : projects[0]?.name}</span><h1>Tasks</h1></div>
-      <KanbanScopeSwitch scope={global ? 'all' : 'project'} />
-      <button onClick={() => onLegacy()}>Session view</button><button onClick={() => setImporting(true)}>Import</button>
-      <button className="task-primary" onClick={() => setCreating(true)}>+ New task</button>
     </header>
     <div className="task-board__tools"><nav aria-label="Task views">{(['board', 'attention', 'archive'] as const).map(f => <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f === 'attention' ? `Needs attention${attention.length ? ` · ${attention.length}` : ''}` : f === 'archive' ? 'Archive' : 'Board'}</button>)}</nav>
+      <KanbanScopeSwitch scope={global ? 'all' : 'project'} /><BoardModeSwitch />
       <input aria-label="Search tasks" placeholder="Search tasks…" value={search} onChange={e => setSearch(e.target.value)} />
       {rows.some(r => latestTaskRun(r.task)?.state === 'queued') && <button onClick={() => void Promise.all(projects.map(async p => value(await api.resumeQueue(p.id)))).then(refresh).catch(e => setError(message(e)))}>Resume queue</button>}
+      <button onClick={() => setImporting(true)}>Import</button><button className="task-primary" onClick={() => setCreating(true)}>+ New task</button>
     </div>
     {error && <div className="task-error" role="alert">{error}<button onClick={() => void refresh()}>Reload</button></div>}
     {!loaded && !error && <p className="task-empty" role="status">Loading tasks…</p>}
@@ -140,6 +165,7 @@ export function TaskBoard({ projects, sessions, global, onLegacy, onOpenNode }: 
       const cards = visible.filter(r => r.task.stage === stage.id).sort((a, b) => a.task.rank.localeCompare(b.task.rank) || a.task.id.localeCompare(b.task.id))
       return <section className="task-column" key={stage.id} aria-label={stage.label} onDragOver={e => { if (drag.current) e.preventDefault() }} onDrop={e => { e.preventDefault(); const row = drag.current; drag.current = undefined; if (row) { if (stage.id === 'done') choose(row); else void move(row, stage.id) } }}>
         <h2><span className={`task-stage-dot task-stage-dot--${stage.id}`} />{stage.label}<span>{cards.length}</span></h2>
+        <div className="task-column__cards">
         {cards.map(row => { const run = latestTaskRun(row.task); const need = taskAttention(row.task, statuses[run?.nodeId ?? ''], views[`${row.project.id}:${row.task.id}`]); return <button className="task-card" data-task-card={row.task.id} key={`${row.project.id}:${row.task.id}`} draggable onDragStart={() => { drag.current = row }} onDragEnd={() => { drag.current = undefined }} onClick={() => choose(row)}
           onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); e.stopPropagation(); const source = drag.current; drag.current = undefined; if (source?.project.id === row.project.id && source.task.id !== row.task.id && stage.id !== 'done') void move(source, stage.id, row.task.id) }}>
           {global && <small>{row.project.name}</small>}<strong>{row.task.title}</strong>
@@ -147,6 +173,7 @@ export function TaskBoard({ projects, sessions, global, onLegacy, onOpenNode }: 
           <span className="task-card__foot">{row.task.issueRef && <span>#{row.task.issueRef.number}</span>}{row.task.planFirst && !run && <span>Plan first</span>}{row.task.meta?.priority && <span>{row.task.meta.priority}</span>}{row.task.meta?.dueAt && <span>{new Date(row.task.meta.dueAt).toLocaleDateString()}</span>}<span>{row.task.runs.length ? `${row.task.runs.length} runs` : 'Not started'}</span></span>
         </button> })}
         {!cards.length && <p className="task-column__empty">{stage.id === 'todo' ? 'Add a task with a clear outcome.' : stage.id === 'in_progress' ? 'Started tasks appear here.' : stage.id === 'ready_for_acceptance' ? 'Reported results wait for your decision.' : 'Accepted work stays in history.'}</p>}
+        </div>
       </section>
     })}</div> : <div className="task-list">{filter === 'attention' ? attention.length ? attention.map(row => <button key={`${row.project.id}:${row.task.id}`} onClick={() => choose(row)}><span><strong>{row.task.title}</strong><small>{row.project.name} · {row.attention!.label}</small></span><span>{row.attention!.action} →</span></button>) : <p className="task-empty">Nothing needs your attention.</p> : visible.map(row => <button key={row.task.id} onClick={() => choose(row)}><strong>{row.task.title}</strong><span>View history →</span></button>)}</div>}
     {creating && <TaskDialog title="New task" close={() => setCreating(false)}><TaskForm projects={projects} save={create} /></TaskDialog>}

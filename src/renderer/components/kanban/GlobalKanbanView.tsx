@@ -17,6 +17,7 @@ import { createAgentNode, createBrowserNode, createStickyNode, createTerminalNod
 import { markCanvasCovered } from '../../lib/canvasCovered'
 import { showCanvas, useViewMode } from '../../state/viewMode'
 import { KanbanScopeSwitch } from './KanbanScopeSwitch'
+import { BoardModeSwitch } from './BoardModeSwitch'
 import { sessionForProject } from '../../session/session'
 import { isHostedReadOnly } from '../../state/hostedTeams'
 import { activePermissionMode } from '../../state/permissionMode'
@@ -466,7 +467,7 @@ export const GlobalKanbanView = memo(function GlobalKanbanView({ live = null, on
   if (projects.length === 0) {
     return (
       <div className="kanban-overlay global-kanban" style={boardStyle}>
-        <div className="kanban-header"><span className="kanban-header__name">All Projects</span><KanbanScopeSwitch scope="all" /></div>
+        <div className="kanban-header"><span className="kanban-header__name">All Projects</span><KanbanScopeSwitch scope="all" /><BoardModeSwitch /></div>
         <div className="kanban-empty">No projects yet. Create a project to see its swimlane.</div>
       </div>
     )
@@ -477,6 +478,7 @@ export const GlobalKanbanView = memo(function GlobalKanbanView({ live = null, on
       <div className="kanban-header">
         <span className="kanban-header__name">All Projects</span>
         <KanbanScopeSwitch scope="all" />
+        <BoardModeSwitch />
         <span className="kanban-swimlane__hint">{projects.length} projects — {mod}+1..{Math.min(9, projects.length)} to jump</span>
       </div>
       <div className="global-kanban__scroll">

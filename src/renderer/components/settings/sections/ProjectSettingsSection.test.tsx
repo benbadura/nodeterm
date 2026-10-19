@@ -211,6 +211,13 @@ describe('ProjectSettingsSection', () => {
     expect(read).toHaveBeenCalledWith('p1')
   })
 
+  it.each(['Task board', 'queue', 'evidence'])('finds the task board setting when searching for "%s" from another section', async query => {
+    await mountSection(project(), { isActive: false, query })
+    expect(host.querySelector('[role="switch"][aria-label="Task board"]')).not.toBeNull()
+    expect(host.querySelector('#project-name-p1')).toBeNull()
+    expect(read).toHaveBeenCalledWith('p1')
+  })
+
   // --- Task 4: family editors --------------------------------------------------------------
 
   const typeIntoTextarea = async (el: HTMLTextAreaElement, value: string): Promise<void> => {
