@@ -28,6 +28,7 @@ function menuSource(): string {
 }
 
 const GOLDEN_STRINGS = [
+  'AI summary of this session, pinned beside its terminal as a note its agent can read.',
   'Account',
   'Add selection to group',
   'Branch conversation',
@@ -40,6 +41,7 @@ const GOLDEN_STRINGS = [
   'Discovering models…',
   'Duplicate',
   'Ends the tmux session on the machine hosting this relay session, not here.',
+  'Generate summary',
   'Group',
   'Group node',
   'Group selection',
@@ -88,6 +90,7 @@ const GOLDEN_STRINGS = [
 
 const GOLDEN_TEMPLATES = [
   "Add selection to ${targetGroup.data.title || 'group'}",
+  'Generate summary of ${agents.length} sessions',
   'Pause ${agents.length} sessions',
   'Quits this CLI and resumes the same session as ${variant.label}.',
   'Restarts the terminal session and resumes this conversation with ${model.id}.',
@@ -107,6 +110,7 @@ const GOLDEN_HIDE_IDS = [
   'collapse',
   'markdown-view',
   'refresh-terminal',
+  'summary',
   'vanilla-restart'
 ]
 

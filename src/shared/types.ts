@@ -633,6 +633,14 @@ export interface CanvasNodeState extends NodeTimestamps {
    */
   openedBy?: string
   /**
+   * Sticky notes only: this note holds an AI end-of-day summary (pane menu → "Generate summary").
+   * The value is the node id of the terminal it summarizes, or `'project'` for the whole-project
+   * card. It is what lets the next run UPDATE the note instead of adding another one. Display
+   * only — never read as authority. Git-shared, so validated at both serializer seams
+   * (`safeSummaryFor`).
+   */
+  summaryFor?: string
+  /**
    * One-shot "Restart on subscription" flag: when set, the next `transport.create` strips gateway +
    * inherited provider env (per `vanillaEnvStripPattern`) so the agent resumes against its own
    * default provider. Set by the clear-env recycle action, cleared after the spawn resolves so an
@@ -1415,6 +1423,12 @@ export interface PtyApi {
   generateGroupName(memberKeys: string[], cwd: string): Promise<GitResult>
   /** Suggest a title for any persistent node from its display context via the configured AI agent. */
   generateNodeName(context: import('./node-naming').NodeNamingContext, cwd: string, accountId?: string): Promise<GitResult>
+  /** End-of-day summary of ONE session (markdown) from its transcript or captured output, via the
+   *  configured AI agent (the same read-only spawn AI naming uses). `accountId` as for
+   *  `generateName`. Desktop only; the browser bridge answers a documented failure. */
+  generateSummary(input: import('./session-summary').SessionSummaryInput, cwd: string, accountId?: string): Promise<GitResult>
+  /** Whole-project end-of-day summary (markdown) from the per-session summaries. Desktop only. */
+  generateProjectSummary(input: import('./session-summary').ProjectSummaryInput, cwd: string): Promise<GitResult>
   /** Capture a terminal session's output as text. `full` grabs the entire scrollback. */
   capture(persistKey: string, full?: boolean): Promise<string>
   /**
@@ -2284,6 +2298,10 @@ export interface Settings {
   commitAgent: 'claude' | 'codex' | 'custom'
   /** For commitAgent='custom': command template; {prompt} placeholder optional (else stdin). */
   commitAgentCommand: string
+  /** Model for the claude/codex AI agent (commit messages, AI naming, summaries): passed as
+   *  `--model` / `-m`. Empty = the CLI's own default. Ignored for `custom` (put it in the command).
+   *  Hand-editable, so re-validated at the use site (`commitAgentModelArg`). */
+  commitAgentModel: string
   /** Extra instructions appended to the commit prompt (e.g. Conventional Commits). */
   commitExtraPrompt: string
   /** Whether the shortcuts overlay has been shown on first launch. */
@@ -2633,6 +2651,7 @@ export const DEFAULT_SETTINGS: Settings = {
   terminalParkMax: 20,
   commitAgent: 'claude',
   commitAgentCommand: '',
+  commitAgentModel: '',
   commitExtraPrompt: '',
   // 'app-first' reproduces today's dispatch bit-for-bit: allowInTerminal app commands keep
   // firing over a focused xterm. Opting into 'terminal-first' is the user's call, never ours.

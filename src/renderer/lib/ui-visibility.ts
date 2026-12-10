@@ -28,6 +28,7 @@ export const HIDEABLE_MENU_ITEMS: readonly HideableRow[] = [
   { id: 'collapse', label: 'Collapse / Expand' },
   { id: 'markdown-view', label: 'Markdown view' },
   { id: 'refresh-terminal', label: 'Refresh terminal' },
+  { id: 'summary', label: 'Generate summary' },
   { id: 'vanilla-restart', label: 'Restart on subscription' }
 ]
 

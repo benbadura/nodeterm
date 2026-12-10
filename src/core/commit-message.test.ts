@@ -309,3 +309,42 @@ describe('planAgent — {prompt} / {promptFile}', () => {
     expect(after).toEqual([])
   })
 })
+
+describe('commitAgentModel', () => {
+  it('accepts plain model names and refuses anything else', async () => {
+    const { commitAgentModelArg } = await import('./commit-message')
+    expect(commitAgentModelArg('')).toBeNull()
+    expect(commitAgentModelArg(undefined)).toBeNull()
+    expect(commitAgentModelArg(' sonnet ')).toBe('sonnet')
+    expect(commitAgentModelArg('claude-opus-4-1[1m]')).toBe('claude-opus-4-1[1m]')
+    expect(commitAgentModelArg('gpt-5-codex')).toBe('gpt-5-codex')
+    expect(commitAgentModelArg('--dangerous')).toMatchObject({ error: expect.any(String) })
+    expect(commitAgentModelArg('a b')).toMatchObject({ error: expect.any(String) })
+  })
+
+  it('refuses to plan with an invalid model', () => {
+    expect(planAgent({ commitAgent: 'claude', commitAgentModel: '-x' } as never, 'p')).toMatchObject({
+      error: expect.stringContaining('Invalid model name')
+    })
+  })
+
+  // The sandboxed test HOME's ~/.local/bin is the first place resolveBinary looks (POSIX only).
+  it.skipIf(process.platform === 'win32')('passes --model to claude and -m to codex', () => {
+    const binDir = path.join(os.homedir(), '.local', 'bin')
+    fs.mkdirSync(binDir, { recursive: true })
+    for (const n of ['claude', 'codex']) fs.writeFileSync(path.join(binDir, n), '')
+    try {
+      expect(planAgent({ commitAgent: 'claude', commitAgentModel: 'haiku' } as never, 'p')).toMatchObject({
+        args: ['-p', '--model', 'haiku', '--permission-mode', 'plan']
+      })
+      expect(planAgent({ commitAgent: 'codex', commitAgentModel: 'gpt-5' } as never, 'p')).toMatchObject({
+        args: ['exec', '-m', 'gpt-5', '--sandbox', 'read-only']
+      })
+      expect(planAgent({ commitAgent: 'claude', commitAgentModel: '' } as never, 'p')).toMatchObject({
+        args: ['-p', '--permission-mode', 'plan']
+      })
+    } finally {
+      for (const n of ['claude', 'codex']) fs.rmSync(path.join(binDir, n), { force: true })
+    }
+  })
+})

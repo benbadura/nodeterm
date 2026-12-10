@@ -456,3 +456,30 @@ describe('board allowlist carries the session sections', () => {
     for (const id of mod.BOARD_MODAL_ACTION_IDS) expect(BOARD_NODE_ACTION_IDS).toContain(id)
   })
 })
+
+describe('Generate summary row', () => {
+  const claude = term('a', { agentId: 'claude' })
+  const plain = term('p')
+
+  it('summarizes only the agent sessions of the selection', () => {
+    const summarizeNodes = vi.fn()
+    const items = buildNodeActionItems(['a', 'p'], undefined, fakeCtx([claude, plain], { summarizeNodes }))
+    const r = row(items, 'Generate summary of 1 sessions') ?? row(items, 'Generate summary')
+    expect(r).toBeDefined()
+    if (r && 'onClick' in r) r.onClick?.()
+    expect(summarizeNodes).toHaveBeenCalledWith(['a'])
+  })
+
+  it('is absent for a plain terminal or a surface that cannot summarize', () => {
+    expect(row(buildNodeActionItems(['p'], undefined, fakeCtx([plain], { summarizeNodes: vi.fn() })), 'Generate summary')).toBeUndefined()
+    expect(row(buildNodeActionItems(['a'], undefined, fakeCtx([claude])), 'Generate summary')).toBeUndefined()
+  })
+
+  it('is disabled with the reason while it cannot run', () => {
+    const r = row(
+      buildNodeActionItems(['a'], undefined, fakeCtx([claude], { summarizeNodes: vi.fn(), summaryRefusal: () => 'busy' })),
+      'Generate summary'
+    )
+    expect(r).toMatchObject({ disabled: true, hint: 'busy' })
+  })
+})

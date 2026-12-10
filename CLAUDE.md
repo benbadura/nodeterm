@@ -8503,6 +8503,24 @@ the Settings section and ShortcutsPanel start disagreeing about what a chord mea
   A dead opener (deleted; the rope pruned, or a stored file's unpruned rope) leads nothing — its
   stations fall loose. Desktop + Server Edition identical (pure renderer, no new IPC); kanban N/A
   (a board has no geometry); Mobile N/A (no canvas). Agents reach it as `arrange --group top`.
+- **Generate summary** (pane menu + ⌘K, `lib/sessionSummary.ts`, `@shared/session-summary`,
+  `core/session-summary.ts`) — end-of-day recap. Every agent terminal on the ACTIVE canvas (created
+  agent, else the hook-observed one) is summarized from its transcript (`chat.readTranscript`, last
+  24 h of messages, the persisted launch id only for the CREATED agent — the transcriptSession rule)
+  or, failing that, its full captured output, through the SAME read-only BYO agent spawn AI naming
+  uses (`runAgent`, Settings → Commit messages picks the CLI; an SSH node's summarizer runs locally
+  with cwd ''). Each summary lands in a sticky RIGHT of its terminal, in its frame, joined by an
+  opener-shaped rope (`ctrl-<terminal>-<note>`, so Tidy keeps them together; team progress ignores
+  it — stations are terminals only); then one project card (`summaryFor: 'project'`) above the
+  top-level content from the per-session summaries. Each session note ALSO gets a silent note link
+  (sticky → terminal, `summaryNoteLink`) hidden under the rope, so tomorrow the agent can read its
+  summary with get-linked-context; deleting the rope takes the link with it (`linkIdsCoveredByRopes`).
+  The node menu has the same action for one session or a selection (`summary` section, hideable;
+  no project card there — two sessions are not the project). `data.summaryFor` (git-shared, `safeSummaryFor`
+  at both seams) is what makes a re-run UPDATE the notes instead of adding more. Writes re-ask that
+  the project is still on screen and stop otherwise. Desktop local only (gated like AI naming;
+  the browser bridge answers the naming-unavailable failure); kanban shows the notes as sticky
+  cards; Mobile N/A.
 - **Arrange by lineage** (`arrangeByLineage` / `lineageLayers` in `state/workspace.ts`; pane menu
   beside Tidy canvas, ⌘K, and the registry command `canvas.tidyLineage`, which ships UNBOUND —
   ⌘⇧A is already the first tidy) — the second tidy: one row per LAYER of the lineage ropes

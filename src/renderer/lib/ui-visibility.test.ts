@@ -32,7 +32,7 @@ describe('hideable inventories', () => {
   it('list the agreed ids and nothing destructive', () => {
     expect(HIDEABLE_MENU_ITEMS.map((r) => r.id)).toEqual([
       'group', 'remove-from-group', 'colors', 'icon', 'duplicate', 'snap-zone', 'collapse',
-      'markdown-view', 'refresh-terminal', 'vanilla-restart'
+      'markdown-view', 'refresh-terminal', 'summary', 'vanilla-restart'
     ])
     expect(HIDEABLE_HEADER_BUTTONS.map((r) => r.id)).toEqual([
       'context-meter', 'remote-control', 'maximize', 'refresh', 'mic', 'ai-name', 'comments', 'hide-fanout', 'tidy-fanout', 'md-hint'

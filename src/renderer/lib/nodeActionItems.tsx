@@ -23,6 +23,7 @@ import {
   IconPower,
   IconReload,
   IconSmiley,
+  IconNote,
   IconSwitch,
   IconTrash,
   IconUngroup
@@ -85,6 +86,7 @@ export type NodeActionId =
   | 'collapse'
   | 'markdown-view'
   | 'refresh-terminal'
+  | 'summary'
   | 'branch'
   | 'transfer'
   | 'restart'
@@ -228,6 +230,11 @@ export interface NodeActionCtx {
   switchCodexAccountNode: (nodeId: string, targetAccountId: string | undefined) => Promise<unknown>
   connectedProjectIdForHost: (host?: string) => string | undefined
   deleteNodes: (ids: string[]) => void
+  /** End-of-day summary of these agent sessions (lib/sessionSummary.ts), each pinned beside its
+   *  terminal. Absent = the surface cannot summarize (no row at all). */
+  summarizeNodes?: (ids: string[]) => void
+  /** Why summarizing cannot run right now (a run in progress, not a local desktop project). */
+  summaryRefusal?: () => string | undefined
 }
 
 /** The menu for `ids`, optionally narrowed to a subset of sections. `at` is where the menu was
@@ -457,6 +464,25 @@ export function buildNodeActionSections(
               }
             ]
           : []
+    },
+    {
+      id: 'summary',
+      items: (() => {
+        if (!ctx.summarizeNodes || isHidden('summary', hidden)) return []
+        const agents = ids.filter((id) => ctx.agentIdOf(id))
+        if (!agents.length) return []
+        const refusal = ctx.summaryRefusal?.()
+        const summarize = ctx.summarizeNodes
+        return [
+          {
+            label: agents.length > 1 ? `Generate summary of ${agents.length} sessions` : 'Generate summary',
+            icon: <IconNote />,
+            disabled: !!refusal,
+            hint: refusal ?? 'AI summary of this session, pinned beside its terminal as a note its agent can read.',
+            onClick: () => summarize(agents)
+          }
+        ] as MenuItem[]
+      })()
     },
     // Conversation actions — Branch, Transfer ▸ (targets, then models), Restart ▸, Pause — sit
     // together below the view actions, each ONE row: the per-target Transfer list and the six-odd

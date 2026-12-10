@@ -41,6 +41,7 @@ import { sshHostKey } from '@shared/ssh'
 import { normalizeNodeIcon } from '@shared/node-icon'
 import { normalizeIssueRef, type IssueRef } from '@shared/github-issue-ref'
 import { isSafeNodeId } from '@shared/safe-id'
+import { PROJECT_SUMMARY_KEY } from '@shared/session-summary'
 import { openerByTarget, recordedOpenerOf } from '../lib/teamProgress'
 import { normalizePendingLaunch } from '@shared/pending-launch-shape'
 import { normalizeTerminalFontSize } from '../terminal/terminal-font-zoom'
@@ -249,6 +250,9 @@ export interface NodeData extends NodeTimestamps {
   /** The agent that opened this node through a canvas-control open verb (see
    *  `CanvasNodeState.openedBy`). Who is told when this station stops — never read as authority. */
   openedBy?: string
+  /** Sticky notes only: the end-of-day summary this note holds — the summarized terminal's node
+   *  id, or `'project'` for the whole-project card (see `CanvasNodeState.summaryFor`). */
+  summaryFor?: string
   /**
    * Claude nodes only: the managed Claude account (config-dir isolated) this node runs under.
    * Persisted so cold-restore resume reads the transcript from the right account dir.
@@ -1418,6 +1422,38 @@ export function createStickyNode(index: number, center?: { x: number; y: number 
       color: '#ffd60a',
       group: null,
       text: ''
+    }
+  }
+}
+
+/**
+ * An end-of-day summary note (pane menu → "Generate summary", lib/sessionSummary.ts). A plain
+ * sticky that knows what it summarizes (`summaryFor`), so the next run updates it in place.
+ * `topLeft` is in the coordinate space of `parentId` (root space when there is none).
+ */
+export function createSummaryStickyNode(opts: {
+  topLeft: { x: number; y: number }
+  width: number
+  height: number
+  title: string
+  text: string
+  color: string
+  summaryFor: string
+  parentId?: string
+}): CanvasNode {
+  const center = { x: opts.topLeft.x + opts.width / 2, y: opts.topLeft.y + opts.height / 2 }
+  return {
+    id: nextId('sticky'),
+    type: 'sticky',
+    ...placeNode('sticky', center, 0, opts.width, opts.height),
+    ...(opts.parentId ? { parentId: opts.parentId, extent: 'parent' as const } : {}),
+    data: {
+      ...newNodeTimestamps(),
+      title: opts.title,
+      color: opts.color,
+      group: null,
+      text: opts.text,
+      summaryFor: opts.summaryFor
     }
   }
 }
@@ -2813,6 +2849,12 @@ export function safeOpenedBy(raw: unknown): string | undefined {
   return typeof raw === 'string' && isSafeNodeId(raw) ? raw : undefined
 }
 
+/** `summaryFor` as a serializer may carry it (see `CanvasNodeState.summaryFor`): the project
+ *  marker or a node id. Checked at both seams for the same reason as `openedBy`. */
+export function safeSummaryFor(raw: unknown): string | undefined {
+  return typeof raw === 'string' && (raw === PROJECT_SUMMARY_KEY || isSafeNodeId(raw)) ? raw : undefined
+}
+
 /** Converts persisted node states into live React Flow nodes (parents first). */
 export function nodeStatesToFlow(states: CanvasNodeState[]): CanvasNode[] {
   // React Flow requires a parent node to appear before its children. With nested frames a flat
@@ -2906,6 +2948,9 @@ export function nodeStatesToFlow(states: CanvasNodeState[]): CanvasNode[] {
         issueRef: normalizeIssueRef(n.issueRef),
         // Same seam rule: a hostile value becomes no lineage (the node is kept).
         openedBy: safeOpenedBy(n.openedBy),
+        // Same seam rule: an end-of-day summary note names what it summarizes by node id (or
+        // `'project'`). A hostile value just stops it being recognized as a summary.
+        summaryFor: safeSummaryFor(n.summaryFor),
         accountId: n.accountId,
         agentSessionId: n.agentSessionId,
         // Same seam rule again: the launch loop iterates `after`, and a PR wait decides when a
@@ -3011,6 +3056,7 @@ export function flowToNodeStates(nodes: CanvasNode[], retainInitialCommand = tru
         // Re-validated on the way OUT as well — the file is only as trustworthy as its last writer.
         issueRef: normalizeIssueRef(n.data.issueRef),
         openedBy: safeOpenedBy(n.data.openedBy),
+        summaryFor: safeSummaryFor(n.data.summaryFor),
         accountId: n.data.accountId,
         agentSessionId: n.data.agentSessionId,
         // Owning-core UI intent is durable. Relay snapshots opt out: their new UI command

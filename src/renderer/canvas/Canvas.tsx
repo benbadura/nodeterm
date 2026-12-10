@@ -791,6 +791,23 @@ import { activePermissionMode, cursorCliCapsNow, grokCliCapsNow, projectPermissi
 import { useContextWindow } from '../state/contextWindow'
 import { useSessionNaming } from '../state/sessionNaming'
 import { nameAllNodes, summarizeBulkNaming } from '../lib/bulkNaming'
+import {
+  findSummaryNote,
+  PROJECT_SUMMARY_COLOR,
+  PROJECT_SUMMARY_SIZE,
+  projectNotePlacement,
+  readSummaryInput,
+  SESSION_SUMMARY_COLOR,
+  SESSION_SUMMARY_SIZE,
+  sessionNotePlacement,
+  summarizeSessions,
+  summaryResultText,
+  summaryNoteLink,
+  summaryRopeId,
+  summaryTargets,
+  type SummaryTarget
+} from '../lib/sessionSummary'
+import { PROJECT_SUMMARY_KEY, summaryNoteText } from '@shared/session-summary'
 import { browserNavigationData } from '../lib/browserNavigation'
 import { NAMING_NODE_KINDS } from '@shared/node-naming'
 import { useSshServers } from '../state/sshServers'
@@ -962,6 +979,7 @@ import {
   WORKTREE_GROUP_SIZE,
   createSshTerminalNode,
   createStickyNode,
+  createSummaryStickyNode,
   createTerminalNode,
   nodeSshFor,
   createVideoNode,
@@ -9748,6 +9766,162 @@ export function Canvas() {
     }
   }, [hasNameableNodes, namingAvailable])
 
+  // ---- End-of-day summaries (lib/sessionSummary.ts) ----
+  // One run at a time. The state drives the menu row's disabled look; the ref is the real guard
+  // (two clicks inside one render would both read the stale state).
+  const [summaryBusy, setSummaryBusy] = useState(false)
+  const summaryBusyRef = useRef(false)
+  const hasSummaryTargets = useCallback(
+    () => summaryTargets(nodesRef.current as CanvasNode[], useAgentStatus.getState().byId).length > 0,
+    []
+  )
+  // Update the note already holding `summaryFor`, else add one. Both keep the rope that pins a
+  // session note to its terminal (re-added when the user deleted it).
+  const upsertSummaryNote = useCallback(
+    (opts: {
+      summaryFor: string
+      title: string
+      text: string
+      color: string
+      size: { width: number; height: number }
+      place: () => { topLeft: { x: number; y: number }; parentId?: string }
+      ropeFrom?: string
+    }) => {
+      const existing = findSummaryNote(nodesRef.current as CanvasNode[], opts.summaryFor)
+      let noteId: string
+      if (existing) {
+        noteId = existing.id
+        setNodes((ns) =>
+          ns.map((n) =>
+            n.id === existing.id ? { ...n, data: { ...n.data, title: opts.title, text: opts.text, textUpdatedAt: Date.now() } } : n
+          )
+        )
+      } else {
+        const place = opts.place()
+        const note = createSummaryStickyNode({
+          topLeft: place.topLeft,
+          ...opts.size,
+          title: opts.title,
+          text: opts.text,
+          color: opts.color,
+          summaryFor: opts.summaryFor,
+          parentId: place.parentId
+        })
+        noteId = note.id
+        // Same tick as the setNodes below, so a second write in this run finds it.
+        nodesRef.current = [...nodesRef.current, note]
+        setNodes((ns) => {
+          const added = [...ns, note] as CanvasNode[]
+          return place.parentId ? fitAncestorChain(added, place.parentId, snapGridNow()) : added
+        })
+      }
+      const from = opts.ropeFrom
+      if (from) {
+        setControlEdges((es) =>
+          es.some((e) => e.source === from && e.target === noteId)
+            ? es
+            : [...es, ropeEdge(summaryRopeId(from, noteId), from, noteId)]
+        )
+        // And a NOTE LINK (sticky → terminal) under the rope: the rope keeps the pixels and the
+        // lineage Tidy follows (`hiddenLinkIds`), the link makes the note context the agent can
+        // read with get-linked-context tomorrow. Silent, like the control verbs' links: no
+        // discovery note is typed into the session (the skill is already installed there).
+        const link = summaryNoteLink(noteId, from)
+        const next = linkEdgesRef.current.some((e) => pairKey(e.source, e.target) === pairKey(link.source, link.target))
+          ? linkEdgesRef.current
+          : appendBridgeEdges(linkEdgesRef.current, [link])
+        if (next !== linkEdgesRef.current) {
+          linkEdgesRef.current = next
+          setLinkEdges(next)
+        }
+      }
+      markDirty()
+    },
+    [setNodes, markDirty]
+  )
+  // `nodeIds` narrows the run to those terminals (node menu); the project card is written only for
+  // a whole-canvas run (`project: true`, pane menu / ⌘K) — a card built from two sessions would
+  // claim to summarize the project.
+  const generateSummaries = useCallback(async (scope: { nodeIds?: string[]; project: boolean } = { project: true }) => {
+    const projectId = nodesProjectIdRef.current
+    if (!projectId || projectId !== useProjects.getState().activeProjectId || summaryBusyRef.current) return
+    if (!namingAvailable()) {
+      setNotice({ kind: 'info', text: 'AI summaries are available in the desktop app for local projects.' })
+      return
+    }
+    const only = scope.nodeIds ? new Set(scope.nodeIds) : null
+    const targets = summaryTargets(nodesRef.current as CanvasNode[], useAgentStatus.getState().byId)
+      .filter((t) => !only || only.has(t.id))
+    if (!targets.length) {
+      setNotice({ kind: 'info', text: only ? 'No agent session selected to summarize.' : 'No agent sessions on this canvas to summarize.' })
+      return
+    }
+    summaryBusyRef.current = true
+    setSummaryBusy(true)
+    const api = sessionForProject(projectId).api
+    // Every write re-asks: a project switch mid-run ends the run rather than writing into the
+    // canvas now on screen.
+    const stillHere = () =>
+      nodesProjectIdRef.current === projectId && useProjects.getState().activeProjectId === projectId
+    try {
+      const result = await summarizeSessions(targets, {
+        read: (t) => readSummaryInput(t, api),
+        generate: (input, t) => api.pty.generateSummary(input, t.spawnCwd, t.accountId),
+        write: (t: SummaryTarget, markdown) => {
+          if (!stillHere()) return false
+          const term = nodesRef.current.find((n) => n.id === t.id) as CanvasNode | undefined
+          if (!term) return true // closed meanwhile: nothing to pin it to
+          const title = `Summary · ${t.title || 'session'}`
+          upsertSummaryNote({
+            summaryFor: t.id,
+            title,
+            text: summaryNoteText(title, markdown),
+            color: SESSION_SUMMARY_COLOR,
+            size: SESSION_SUMMARY_SIZE,
+            place: () => sessionNotePlacement(term),
+            ropeFrom: t.id
+          })
+          return true
+        },
+        progress: (p) =>
+          setNotice({ kind: 'info', text: `Generating summaries ${p.completed}/${p.total}…`, sticky: true })
+      })
+      let project: 'written' | 'failed' | 'skipped' = 'skipped'
+      if (scope.project && !result.stopped && result.summaries.length) {
+        setNotice({ kind: 'info', text: 'Writing the project summary…', sticky: true })
+        const proj = useProjects.getState().getProject(projectId)
+        const r = await api.pty.generateProjectSummary(
+          { projectName: proj?.name ?? '', sessions: result.summaries },
+          proj?.ssh ? '' : proj?.cwd ?? ''
+        )
+        if (!r.ok) {
+          project = 'failed'
+          if (result.errors.length < 3) result.errors.push(`project: ${r.message}`)
+        } else if (stillHere()) {
+          const title = `Daily summary · ${proj?.name ?? 'project'}`
+          upsertSummaryNote({
+            summaryFor: PROJECT_SUMMARY_KEY,
+            title,
+            text: summaryNoteText(title, r.message),
+            color: PROJECT_SUMMARY_COLOR,
+            size: PROJECT_SUMMARY_SIZE,
+            place: () => ({ topLeft: projectNotePlacement(nodesRef.current as CanvasNode[]) })
+          })
+          project = 'written'
+        } else result.stopped = true
+      }
+      setNotice({
+        kind: result.failed || project === 'failed' ? 'error' : 'info',
+        text: summaryResultText(result, project)
+      })
+    } catch (error) {
+      setNotice({ kind: 'error', text: error instanceof Error ? error.message : String(error) })
+    } finally {
+      summaryBusyRef.current = false
+      setSummaryBusy(false)
+    }
+  }, [namingAvailable, upsertSummaryNote])
+
   const selectAll = useCallback(() => {
     setNodes((ns) => ns.map((n) => ({ ...n, selected: true })))
   }, [setNodes])
@@ -11265,7 +11439,14 @@ export function Canvas() {
       switchClaudeAccountNode,
       switchCodexAccountNode,
       connectedProjectIdForHost,
-      deleteNodes: (ids) => deleteNodes(ids)
+      deleteNodes: (ids) => deleteNodes(ids),
+      summarizeNodes: (ids) => void generateSummaries({ nodeIds: ids, project: false }),
+      summaryRefusal: () =>
+        summaryBusy
+          ? 'Summaries are being generated.'
+          : !namingAvailable()
+            ? 'AI summaries are available in the desktop app for local projects.'
+            : undefined
     }),
     [
       agentIdOf,
@@ -11292,6 +11473,9 @@ export function Canvas() {
       switchCodexAccountNode,
       connectedProjectIdForHost,
       deleteNodes,
+      generateSummaries,
+      summaryBusy,
+      namingAvailable,
       session.source
     ]
   )
@@ -11839,6 +12023,17 @@ export function Canvas() {
                 onClick: () => void nameAllWithAi()
               } as MenuItem]
             : []),
+          ...(hasSummaryTargets()
+            ? [{
+                label: 'Generate summary',
+                icon: <IconNote />,
+                disabled: summaryBusy || !namingAvailable(),
+                hint: summaryBusy ? 'Summaries are being generated.' : !namingAvailable()
+                  ? 'AI summaries are available in the desktop app for local projects.'
+                  : 'End of day: summarize each agent session (a note beside its terminal) and the whole project (a separate card).',
+                onClick: () => void generateSummaries({ project: true })
+              } as MenuItem]
+            : []),
           // Same visibility gate as Tidy canvas, then disabled WITH the reason when this canvas
           // has no lineage to lay out — a row that is off for an invisible reason teaches nothing.
           ...(hasArrangeableNodes()
@@ -11881,6 +12076,9 @@ export function Canvas() {
       hasNameableNodes,
       namingAvailable,
       namingBatchProject,
+      generateSummaries,
+      hasSummaryTargets,
+      summaryBusy,
       arrangeByLineageAction,
       hasArrangeableNodes,
       hasLineageLayers,
@@ -19547,6 +19745,15 @@ export function Canvas() {
             run: () => void nameAllWithAi()
           } as Command]
         : []),
+      ...(hasSummaryTargets() && namingAvailable() && !summaryBusy
+        ? [{
+            id: 'generate-summary',
+            label: 'Generate summary',
+            hint: 'end of day summary sessions project notes recap',
+            icon: <IconNote />,
+            run: () => void generateSummaries({ project: true })
+          } as Command]
+        : []),
       // Hidden below 2 top-level nodes — see arrangeAllNodes.
       ...(hasArrangeableNodes()
         ? [
@@ -19762,6 +19969,9 @@ export function Canvas() {
     hasNameableNodes,
     namingAvailable,
     namingBatchProject,
+    generateSummaries,
+    hasSummaryTargets,
+    summaryBusy,
     hasArrangeableNodes,
     saveCanvasLayout,
     restoreCanvasLayout,

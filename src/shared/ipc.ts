@@ -25,6 +25,9 @@ export const IPC = {
   ptyGenerateName: 'pty:generate-name',
   ptyGenerateNodeName: 'pty:generate-node-name',
   ptyGenerateGroupName: 'pty:generate-group-name',
+  /** End-of-day summary of one session / of the whole project (core/session-summary.ts). */
+  ptyGenerateSummary: 'pty:generate-summary',
+  ptyGenerateProjectSummary: 'pty:generate-project-summary',
   ptyCapture: 'pty:capture',
   /** Renderer → core: has the host behind this ControlMaster POSITIVELY listed the node's remote
    *  tmux session? The strict half of the coalesced `tmux list-sessions` read behind

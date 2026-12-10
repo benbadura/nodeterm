@@ -283,6 +283,8 @@ export function buildRealApi(
     generateName: () => Promise.resolve(AI_NAMING_UNAVAILABLE),
     generateGroupName: () => Promise.resolve(AI_NAMING_UNAVAILABLE),
     generateNodeName: () => Promise.resolve(AI_NAMING_UNAVAILABLE),
+    generateSummary: () => Promise.resolve(AI_NAMING_UNAVAILABLE),
+    generateProjectSummary: () => Promise.resolve(AI_NAMING_UNAVAILABLE),
     capture: (persistKey, full) =>
       client.request(IPC.ptyCapture, persistKey, full).catch(() => '') as Promise<string>,
     // Documented degrade, not a stub with a hole in it: SSH PROJECTS are desktop-only (the whole

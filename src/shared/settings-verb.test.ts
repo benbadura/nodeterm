@@ -62,6 +62,7 @@ describe('the allowlist is the gate, and the forbidden set outranks it', () => {
       'claudePermissionMode',
       'codexAccounts',
       'commitAgentCommand',
+      'commitAgentModel',
       'confirmBeforeQuit',
       'controlConfirmWaivers',
       'customAgents',
@@ -86,7 +87,7 @@ describe('the allowlist is the gate, and the forbidden set outranks it', () => {
     // adding it here is the correct response — it records that the set is that key's only fence.
     expect(
       [...SETTINGS_VERB_FORBIDDEN].filter((k) => !SETTINGS_VERB_FORBIDDEN_PATTERN.test(k)).sort()
-    ).toEqual(['agentIssueReporting', 'agentMessagingDefault', 'boardDispatch', 'customAgents'])
+    ).toEqual(['agentIssueReporting', 'agentMessagingDefault', 'boardDispatch', 'commitAgentModel', 'customAgents'])
     for (const key of SETTINGS_VERB_KEY_LIST) expect(SETTINGS_VERB_FORBIDDEN_PATTERN.test(key), key).toBe(false)
   })
 

@@ -173,6 +173,7 @@ import {
   generateNodeName,
   generateTerminalName
 } from '../core/commit-message'
+import { generateProjectSummary, generateSessionSummary } from '../core/session-summary'
 import { initUpdater, type UpdaterHandle } from './updater'
 import { requestRendererFlush } from './renderer-flush'
 import { configureCheck, fetchCheck, fetchPopupImage } from '../core/check'
@@ -1871,6 +1872,16 @@ app.whenReady().then(async () => {
     IPC.ptyGenerateNodeName,
     (context: import('../shared/node-naming').NodeNamingContext, cwd: string, accountId?: string) =>
       generateNodeName(context, cwd, settingsStore.get(), namingEnv(accountId))
+  )
+
+  // End-of-day summaries (pane menu → "Generate summary", core/session-summary.ts). The renderer
+  // sends what it read, so like naming the agent runs locally: a remote folder is display context,
+  // never the spawn cwd (`localNamingCwd`'s rule, applied by the renderer passing '' for SSH).
+  corePlatform.handle(IPC.ptyGenerateSummary, (input: unknown, cwd: string, accountId?: string) =>
+    generateSessionSummary(input, typeof cwd === 'string' ? cwd : '', settingsStore.get(), namingEnv(accountId))
+  )
+  corePlatform.handle(IPC.ptyGenerateProjectSummary, (input: unknown, cwd: string) =>
+    generateProjectSummary(input, typeof cwd === 'string' ? cwd : '', settingsStore.get())
   )
 
   corePlatform.handle(IPC.ptyCapture, (persistKey: string, full?: boolean) =>

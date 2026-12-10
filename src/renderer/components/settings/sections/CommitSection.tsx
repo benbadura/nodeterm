@@ -15,6 +15,7 @@ const ROWS = {
     title: 'Commit agent',
     keywords: ['commit', 'message', 'ai', 'claude', 'codex', 'generate']
   },
+  model: { title: 'Model', keywords: ['model', 'ai', 'claude', 'codex', 'sonnet', 'haiku', 'opus', 'summary', 'naming'] },
   command: { title: 'Custom command', keywords: ['commit', 'custom', 'command', 'prompt', 'promptFile'] },
   extra: { title: 'Extra prompt', keywords: ['commit', 'prompt', 'conventional', 'gitmoji'] }
 }
@@ -27,7 +28,7 @@ export function CommitSection({ isActive }: { isActive: boolean }): React.JSX.El
     <SettingsSection
       id="commit"
       title="Commit messages (AI)"
-      description="Runs a local coding-agent CLI read-only on your staged diff (no built-in model)."
+      description="Runs a local coding-agent CLI read-only: commit messages from your staged diff, AI naming and session summaries."
       isActive={isActive}
       searchEntries={ENTRIES}
     >
@@ -61,6 +62,26 @@ export function CommitSection({ isActive }: { isActive: boolean }): React.JSX.El
           }
         />
       </SearchableRow>
+      {settings.commitAgent !== 'custom' && (
+        <SearchableRow {...ROWS.model}>
+          <FieldRow
+            label="Model"
+            description={
+              settings.commitAgent === 'codex'
+                ? 'Passed as codex exec -m. Empty = Codex\'s default model.'
+                : 'Passed as claude --model (e.g. sonnet, haiku, opus). Empty = Claude Code\'s default model.'
+            }
+            control={
+              <Input
+                className="w-56"
+                placeholder={settings.commitAgent === 'codex' ? 'e.g. gpt-5-codex' : 'e.g. sonnet'}
+                value={settings.commitAgentModel ?? ''}
+                onChange={(e) => update({ commitAgentModel: e.target.value })}
+              />
+            }
+          />
+        </SearchableRow>
+      )}
       {settings.commitAgent === 'custom' && (
         <SearchableRow {...ROWS.command}>
           <FieldRow

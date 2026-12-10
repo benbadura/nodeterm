@@ -150,6 +150,7 @@ export const SETTINGS_VERB_FORBIDDEN = new Set<keyof Settings | keyof Project>([
   'agentLaunchCommands',
   'customAgents',
   'commitAgentCommand',
+  'commitAgentModel',
   'defaultShell',
   // The machine default for messaging: a grant over EVERY project on this machine at once, cloned
   // ones included. The per-project switch is the narrower, confirmable thing an agent may ask for.

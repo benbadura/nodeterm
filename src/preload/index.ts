@@ -103,6 +103,10 @@ const api: NodeTerminalApi = {
       ipcRenderer.invoke(IPC.ptyGenerateGroupName, memberKeys, cwd),
     generateNodeName: (context, cwd, accountId) =>
       ipcRenderer.invoke(IPC.ptyGenerateNodeName, context, cwd, accountId),
+    generateSummary: (input, cwd, accountId) =>
+      ipcRenderer.invoke(IPC.ptyGenerateSummary, input, cwd, accountId),
+    generateProjectSummary: (input, cwd) =>
+      ipcRenderer.invoke(IPC.ptyGenerateProjectSummary, input, cwd),
     capture: (persistKey, full) => ipcRenderer.invoke(IPC.ptyCapture, persistKey, full),
     remoteSessionConfirmed: (persistKey, sshRemote) =>
       ipcRenderer.invoke(IPC.ptyRemoteSessionConfirmed, persistKey, sshRemote),

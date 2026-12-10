@@ -176,6 +176,19 @@ export interface PlanAgentOptions {
   tmpDir?: string
 }
 
+/**
+ * The model argument for the claude/codex agent, or `null` for none (the CLI default).
+ * settings.json is hand-editable: a value outside a plain model-name alphabet is an error the user
+ * sees, never something passed on. It is one argv element (no shell), the check is belt only.
+ */
+export function commitAgentModelArg(raw: unknown): string | null | { error: string } {
+  const m = typeof raw === 'string' ? raw.trim() : ''
+  if (!m) return null
+  return /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,99}$/.test(m)
+    ? m
+    : { error: `Invalid model name "${m.slice(0, 40)}" (Settings → Commit messages → Model).` }
+}
+
 /** Exported for tests only. */
 export function planAgent(settings: Settings, prompt: string, opts: PlanAgentOptions = {}): Plan | { error: string } {
   const platform = opts.platform ?? os.platform()
@@ -217,14 +230,16 @@ export function planAgent(settings: Settings, prompt: string, opts: PlanAgentOpt
     }
     return { bin, args: rest, stdin: prompt }
   }
+  const model = commitAgentModelArg(settings.commitAgentModel)
+  if (model && typeof model === 'object') return model
   if (settings.commitAgent === 'codex') {
     const bin = resolveBinary('codex')
     if (!bin) return { error: 'codex CLI not found.' }
-    return { bin, args: ['exec', '--sandbox', 'read-only'], stdin: prompt }
+    return { bin, args: ['exec', ...(model ? ['-m', model] : []), '--sandbox', 'read-only'], stdin: prompt }
   }
   const bin = resolveBinary('claude')
   if (!bin) return { error: 'claude CLI not found. Install Claude Code or pick another agent in Settings.' }
-  return { bin, args: ['-p', '--permission-mode', 'plan'], stdin: prompt }
+  return { bin, args: ['-p', ...(model ? ['--model', model] : []), '--permission-mode', 'plan'], stdin: prompt }
 }
 
 function spawnAgent(
