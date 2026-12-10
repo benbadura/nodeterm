@@ -49,6 +49,11 @@ jobs:
           ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
           persist-credentials: false
 
+      # Upstream's free-tier project-limit deadline guard (docs/project-limit.md): refuses to build
+      # when the embedded deadline is under 30 days away. It runs before any other step, so a refused tag builds nothing.
+      - name: Project-limit deadline guard
+        run: node scripts/check-project-limit-deadline.mjs
+
       - uses: actions/setup-node@v7
         with:
           node-version: '22.22.2'

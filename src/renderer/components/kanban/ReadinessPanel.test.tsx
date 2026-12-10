@@ -10,7 +10,17 @@ import { resetDialogStack } from '../dialog-stack'
 import type { ProjectKanban } from '@shared/types'
 
 const fake = vi.hoisted(() => ({ api: {} as { readiness: ReadinessApi; shell: { openExternal: ReturnType<typeof vi.fn> }; pty: {} }, mounts: 0, unmounts: 0 }))
-vi.mock('../../session/session', () => ({ useSession: () => ({ api: fake.api }), sessionForProject: () => ({ source: 'local' }) }))
+vi.mock('../../session/session', async (importOriginal) => {
+  const { defaultAgentStatus } = await import('../../state/agentStatus')
+  return {
+    ...(await importOriginal<typeof import('../../session/session')>()),
+    useSession: () => ({ api: fake.api }),
+    sessionForProject: () => ({ source: 'local' }),
+    agentStatusForProject: () => defaultAgentStatus,
+    useSessionRegistryVersion: () => 0,
+    useSessionStores: () => ({ agentStatus: defaultAgentStatus })
+  }
+})
 vi.mock('./ModalTerminal', () => ({ ModalTerminal: ({ covered }: { covered: boolean }) => {
   useEffect(() => { fake.mounts++; return () => { fake.unmounts++ } }, [])
   return <div data-terminal="mounted" data-covered={covered} />

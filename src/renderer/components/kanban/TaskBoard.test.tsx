@@ -14,7 +14,7 @@ import { runBoardKey } from '../../lib/boardKeys'
 import { resetDialogStack } from '../dialog-stack'
 
 vi.mock('./KanbanScopeSwitch', () => ({ KanbanScopeSwitch: () => null }))
-vi.mock('../LiveLinkChip', () => ({ projectSessionSource: () => 'local' }))
+vi.mock('../../lib/projectSessionSource', () => ({ projectSessionSource: () => 'local' }))
 vi.mock('./ReadinessPanel', () => ({ ReportView: () => <p>Frozen verification evidence</p>, ReportEditor: () => <p>Verification editor</p> }))
 let root: Root, host: HTMLDivElement, api: TaskApi, tasks: TaskRecord[], listener: (id: string) => void
 const project: Project = { id: 'p', name: 'Project', cwd: '/local/project', nodes: [], color: '#fff', viewport: { x: 0, y: 0, zoom: 1 } }

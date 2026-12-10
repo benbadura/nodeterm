@@ -14,7 +14,7 @@ import path from 'path'
 import { app } from 'electron'
 import { buildControlShimScript } from '../core/canvas-control-core'
 import { codexThreadIdentityRoot } from '../core/codex-identity-proxy'
-import { writeManagedHookFileAtomic } from '../core/agents/hooks/install-helper'
+import { syncWindowsShLauncher, writeManagedHookFileAtomic } from '../core/agents/hooks/install-helper'
 
 function dir(): string {
   return path.join(app.getPath('userData'), 'canvas-control')
@@ -32,6 +32,9 @@ function writeCliFiles(): void {
   // written is a canvas call that exits 0 having done nothing.
   if (process.platform === 'win32') installNativeHelper(canvasControlShimPath(), ['control'])
   else writeManagedHookFileAtomic(canvasControlShimPath(), buildControlShimScript(codexThreadIdentityRoot()), undefined, 0o755)
+  // Off Windows this removes a stray `nodeterm.cmd` launcher; on Windows this fork uses the native
+  // PowerShell helper above instead of upstream's Git-Bash `.cmd` launcher.
+  if (process.platform !== 'win32') syncWindowsShLauncher(d, 'nodeterm.sh')
   // Sweep the retired Electron-as-Node CLI off upgraders' disks — the shim no longer execs it,
   // so it would sit there forever pointing at a binary path that moves with every app update.
   try {

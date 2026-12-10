@@ -7,7 +7,7 @@ import {
 import { useSession } from '../../session/session'
 import { useReadiness } from '../../state/taskReadiness'
 import { uuid } from '../../lib/uuid'
-import { projectSessionSource } from '../LiveLinkChip'
+import { projectSessionSource } from '../../lib/projectSessionSource'
 
 const missing = <T,>(): EvidenceSection<T> => ({ status: 'missing', items: [] })
 const statusLabel = { current: 'Current code', stale: 'Needs refresh', unknown: 'Cannot verify', none: 'No report yet' }

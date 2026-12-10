@@ -33,8 +33,10 @@ export class SessionHostPty {
     name: string,
     spawn: SessionHostSpawnOptions | null,
     scrollback: number,
-    /** Warm attach only: the attaching view's size (a cold spawn carries it in `spawn`). */
-    initialSize?: { cols: number; rows: number }
+    /** `'watch'`: a read-only viewer's attachment (`SessionHostClient.attachWatch`), `spawn` must
+     *  be null and its writes, resizes and pauses never reach the host. A size: warm attach at the
+     *  attaching view's size (a cold spawn carries it in `spawn`). */
+    mode: 'owner' | 'watch' | { cols: number; rows: number } = 'owner'
   ) {
     this.client = client
     this.name = name
@@ -55,7 +57,9 @@ export class SessionHostPty {
     }
     this.ready = spawn
       ? client.attach(name, spawn, scrollback, this.sub)
-      : client.attachExisting(name, this.sub, initialSize)
+      : mode === 'watch'
+        ? client.attachWatch(name, this.sub)
+        : client.attachExisting(name, this.sub, typeof mode === 'object' ? mode : undefined)
     // node-pty's real spawn never rejects asynchronously (a spawn failure throws synchronously,
     // before a Session is even constructed) — an attach failure here is the closest analogue, and
     // it must not become an unhandled rejection just because some callers (write/resize/pause/

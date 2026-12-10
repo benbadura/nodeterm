@@ -17,7 +17,7 @@ import {
   SYSTEM_NODE_COLORS,
   accountsForProject,
   sshAccountsHint,
-  systemAccountDisplay
+  systemAccountDisplayOn
 } from '../../../state/workspace'
 import { FieldRow } from '../FieldRow'
 import { FAMILY_SEARCH_ENTRIES, ProjectFamilyEditors } from '../ProjectSettingsFamilies'
@@ -32,6 +32,7 @@ import { PROJECT_NAME_MAX, clampProjectName } from '@shared/project-name'
 import { ProjectWorkflowsEditor } from '../ProjectWorkflowsEditor'
 import { KanbanWorkflowSettings } from '../KanbanWorkflowSettings'
 import { TaskBoardSettings } from '../TaskBoardSettings'
+import { sshHostKey } from '@shared/ssh'
 
 /**
  * Persists an identity/defaults edit. The store setters (`renameProject`, `setProjectColor`,
@@ -185,7 +186,13 @@ function EditableProjectSection({
   const globalMode = useSettings((s) => s.settings.claudePermissionMode)
   const systemLabelSetting = useSettings((s) => s.settings.systemAccountLabel)
   const systemEmail = useSystemAccount((s) => s.email)
-  const systemLabel = systemAccountDisplay(systemLabelSetting, systemEmail)
+  const remoteSystemEmails = useSystemAccount((s) => s.remoteEmails)
+  const projectHostKey = project.ssh ? sshHostKey(project.ssh.server) : undefined
+  const systemLabel = systemAccountDisplayOn(
+    projectHostKey,
+    { label: systemLabelSetting, email: systemEmail },
+    projectHostKey ? remoteSystemEmails[projectHostKey] : undefined
+  )
   const accounts = accountsForProject(claudeAccounts, project)
   const accountsHint = sshAccountsHint(project, accounts)
 
@@ -216,7 +223,11 @@ function EditableProjectSection({
     <SettingsSection
       id={projectSectionId(project.id)}
       title={project.name}
-      description={`Settings for this project only. Name, color and defaults live in ${project.ssh ? 'the project file on the server' : '.nodeterm/project.json'}, which is shared with anyone who has the repo.`}
+      description={
+        project.storeInAppData && !project.ssh
+          ? 'Settings for this project only. They are stored in app data on this machine, not in the folder.'
+          : `Settings for this project only. Name, color and defaults live in ${project.ssh ? 'the project file on the server' : '.nodeterm/project.json'}, which is shared with anyone who has the repo.`
+      }
       isActive={isActive}
       searchEntries={entries}
       forceVisible={forceVisible}

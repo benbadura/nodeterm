@@ -2,7 +2,7 @@ import type { Project } from '@shared/types'
 import { taskBoardPreference } from '@shared/tasks'
 import { useSettings } from '../../state/settings'
 import { isBrowserRuntime } from '../../bridge/runtime'
-import { projectSessionSource } from '../LiveLinkChip'
+import { projectSessionSource } from '../../lib/projectSessionSource'
 import { Switch } from '../../ui/Switch'
 import { FieldRow } from './FieldRow'
 

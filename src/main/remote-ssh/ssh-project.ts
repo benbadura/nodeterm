@@ -1,4 +1,4 @@
-import { nativeMux, setNativePassphrasePrompt, useNativeSsh } from '../../core/remote-ssh/native/native-runtime'
+import { findSshBinary, nativeMux, setNativePassphrasePrompt, useNativeSsh } from '../../core/remote-ssh/native/native-runtime'
 import { runScpArgv, runSshArgv, startNativeMaster } from '../../core/remote-ssh/native/native-invoke'
 import { promises as fs } from 'fs'
 import path from 'path'
@@ -28,7 +28,7 @@ import {
   remoteClaudeConfigDir,
   remoteSessionCopyCommand
 } from '../../core/remote-claude-session-copy'
-import { candidateName, safeDownloadBasename } from '../../core/download-name'
+import { candidateName, localChildName, safeDownloadBasename } from '../../core/download-name'
 import { removeAtomic, renameAtomic } from '../../core/fs-atomic'
 import { findExecutableSync, shellPathNow } from '../../core/exec-path'
 import { isSafeRemoteHome } from '../../core/remote-safety'
@@ -57,6 +57,10 @@ import {
 import { SshChildGate } from '../../core/remote-ssh/ssh-child-gate'
 import { claudeVersionProbeCommand, parseClaudeVersionProbe } from '../../core/remote-ssh/claude-version-probe'
 import { codexNoDaemonProbeCommand, parseCodexNoDaemonProbe } from '../../core/remote-ssh/codex-no-daemon-probe'
+import {
+  claudeSessionIdProbeCommand,
+  parseClaudeSessionIdProbe
+} from '../../core/remote-ssh/claude-session-id-probe'
 import { codexProbeHostKey } from '../../shared/agents/codex-daemon'
 import { NO_REMOTE_INTEGRATION, RemoteHooks, type RemoteIntegrationPlan } from './remote-hooks'
 import type { AgentToolsTrigger } from './agent-tools-freshness'
@@ -233,10 +237,11 @@ async function removeScpPart(partPath: string): Promise<void> {
     .catch(() => {})
 }
 
-/** Windows aliases terminal dots/spaces, so do not let two remote names bypass one reservation. */
+/** Windows aliases terminal dots/spaces (and reserves device names), so do not let two remote
+ *  names bypass one reservation. The ONE rule, shared with a tree's children (download-name.ts). */
 function localDownloadName(name: string): string {
   if (process.platform !== 'win32') return name
-  return name.replace(/[. ]+$/, '') || 'download'
+  return localChildName(name, 'win32') ?? 'download'
 }
 
 /** Cap on how much master stderr we retain (a misconfigured host can spew), enough for the error. */
@@ -426,6 +431,10 @@ interface Conn {
   remoteClaudeVersion?: string | null
   /** This host's `codex` takes `--no-daemon` (probed after connect); undefined = not probed. */
   remoteCodexNoDaemon?: RemoteCodexNoDaemon
+  /** This host's `claude` advertises `--session-id` in its own `--help` (probed after connect);
+   * undefined = not probed / no claude found. Consumed only by the agent-status slice the phone
+   * reads (`remoteClaudeSessionIdFlagFor`) — no renderer contract hangs off it. */
+  remoteClaudeSessionIdFlag?: boolean
 }
 
 /**
@@ -435,16 +444,8 @@ interface Conn {
  * the common locations. A MISS is only memoized once the async PATH probe has settled.
  * (Do NOT use the brief's always-returns-first stub.)
  */
-let cachedSsh: string | null | undefined
 function sshBin(): string {
-  if (cachedSsh !== undefined) return cachedSsh ?? 'ssh'
-  const found = findExecutableSync('ssh', [
-    '/usr/bin/ssh',
-    '/usr/local/bin/ssh',
-    '/opt/homebrew/bin/ssh'
-  ])
-  if (found || shellPathNow() !== undefined) cachedSsh = found
-  return found ?? 'ssh'
+  return findSshBinary() ?? 'ssh'
 }
 
 /** Resolve an absolute `scp` path the same way `sshBin()` resolves `ssh` (GUI apps lack shell PATH). */
@@ -1177,6 +1178,11 @@ export class SshProjectManager {
         // as the first one — shared/agents/codex-daemon.ts.) Unawaited and swallowed for the same
         // reasons; until it lands, remote Codex lines stay exactly as they were.
         if (entry) void this.probeRemoteCodexNoDaemon(projectId, entry).catch(() => {})
+        // And for the host's claude: does it take `--session-id`? Only the PHONE needs this (it
+        // launches Claude on this host itself and reads the answer off the pushed status slice),
+        // so it changes nothing about how this app's own nodes launch. Unawaited and swallowed
+        // like its two neighbours.
+        if (entry) void this.probeRemoteClaudeSessionIdFlag(projectId, entry).catch(() => {})
         return {
           controlPath,
           hookEndpointPath,
@@ -1550,13 +1556,14 @@ export class SshProjectManager {
    * `remoteListSessionsArgs` reports). Best-effort per id, a missing session is ignored.
    *
    * `everySocket` widens the kill to EVERY tmux socket on the host instead of just the
-   * `nodeterm-rmt` one an SSH project spawns on, and it is **opt-in for one caller**. The
-   * session-memory panel passes rows swept off BOTH of the host's sockets — a host that runs its
-   * own `nodeterm-server` keeps those on `node-terminal` — and such a row used to get a confirm
+   * `node-terminal` one an SSH project spawns on, and it is **opt-in for one caller**. The
+   * session-memory panel passes rows swept off BOTH of the host's sockets — the legacy
+   * `nodeterm-rmt` still holds what a pre-unification build left — and such a row used to get a confirm
    * reading "this stops its tmux session" followed by a kill aimed at the other socket, so nothing
    * died. Project deletion deliberately stays narrow: it knows its own nodes, they are all on the
-   * project's own socket, and speculating at `node-terminal` would aim at sessions belonging to a
-   * nodeterm running ON that host. See `KILL_TMUX_SOCKETS`.
+   * host's `node-terminal` (shared with a nodeterm running ON that host — a shared session is the
+   * same node of the same project, so ending it is right), and speculating at the legacy socket
+   * would aim at what an older build left behind. See `KILL_TMUX_SOCKETS`.
    */
   async killSessions(
     projectId: string,
@@ -1908,6 +1915,11 @@ export class SshProjectManager {
   /** This connection's host codex takes `--no-daemon` — `true` only when its own probe said so. */
   remoteCodexNoDaemonFor(projectId: string): boolean {
     return this.conns.get(projectId)?.remoteCodexNoDaemon?.supported === true
+  }
+
+  /** This connection's host claude takes `--session-id` — `true` only when its own probe said so. */
+  remoteClaudeSessionIdFlagFor(projectId: string): boolean {
+    return this.conns.get(projectId)?.remoteClaudeSessionIdFlag === true
   }
 
   remoteAutoPermFor(projectId: string): boolean | undefined {
@@ -2624,6 +2636,27 @@ export class SshProjectManager {
   }
 
   /**
+   * One remote `claude --help` (login shell, marker-delimited — `claude-session-id-probe.ts`),
+   * cached on the connection. No retries and no status event: an unknown answer only means a
+   * phone-started Claude session on this host launches the bare command it always has, the next
+   * connect asks again, and the slice's 60 s heartbeat is what carries a landed answer to the phone.
+   */
+  private async probeRemoteClaudeSessionIdFlag(projectId: string, entry: Conn): Promise<void> {
+    let supported: boolean | null = null
+    try {
+      const { stdout } = await this.r.run(
+        childArgs(entry.conn, entry.controlPath, claudeSessionIdProbeCommand())
+      )
+      supported = parseClaudeSessionIdProbe(stdout)
+    } catch {
+      supported = null
+    }
+    // A probe that outlived its connection belongs to a dead Conn — never write it onto a new one.
+    if (supported === null || this.conns.get(projectId) !== entry) return
+    entry.remoteClaudeSessionIdFlag = supported
+  }
+
+  /**
    * Probe the remote CLI's `--permission-mode auto` support AFTER the connect resolves, then push
    * the answer into the live conn + the renderer (a `connected` status event carrying it).
    *
@@ -3025,7 +3058,10 @@ export function initSshProject(
       }),
     runScp: (args) =>
       native
-        ? runScpArgv(nativeMux(), args).then((r) => ({ code: r.code }))
+        ? runScpArgv(nativeMux(), args).then((r) => {
+            if (r.renamed) console.warn(`[ssh] download: ${r.renamed} file name(s) were changed to be valid on this computer`)
+            return { code: r.code }
+          })
         : new Promise((resolve) => {
         // Same reason as `run`: scp re-authenticates when the master socket is gone.
         execFile(scp, args, { maxBuffer: 1024 * 1024, env: { ...process.env, ...appSshAgent.env() } }, (err) =>
