@@ -299,7 +299,7 @@ export function GroupNode({ id, data, selected }: NodeProps<CanvasNode>) {
               }
             >
               <button
-                className="group-node__wt-btn"
+                className="group-node__wt-btn group-node__wt-btn--label"
                 onClick={() => worktreeActionHandler?.(id, 'unbind')}
               >
                 Unbind

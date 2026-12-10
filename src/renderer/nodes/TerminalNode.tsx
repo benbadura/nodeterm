@@ -4427,6 +4427,7 @@ export function TerminalNode({
               sessionId: resume.sessionId,
               permissionMode: mode,
               model: data.agentModel,
+              effort: data.agentEffort,
               sharedIdentity: shared,
               // Which `--ask-for-approval` values the codex that will run this node actually has.
               // Same remoteness question `shared` just answered: an SSH node runs the HOST's codex,
@@ -4498,6 +4499,7 @@ export function TerminalNode({
                     sessionId: undefined,
                     permissionMode: mode,
                     model: data.agentModel,
+                    effort: data.agentEffort,
                     sharedIdentity: shared,
                     approvalCaps: await ensureCodexLaunchCaps(
                 capabilityAgentId(agentId),
@@ -4766,6 +4768,7 @@ export function TerminalNode({
                 data.ssh || data.sshRemoteTmux || session.source === 'relay'
               ),
             model: selectedModel ?? undefined,
+            effort: data.agentEffort,
             // The launch-command override rides the restart too (the global layer is undefined for
             // a custom target, which already owns its launchCmd) — it is a property of how the
             // agent launches, so the owning project's own value applies here as well.

@@ -242,6 +242,7 @@ export interface NodeData extends NodeTimestamps {
   agentId?: AgentId
   /** Model selected for this node through the shared model gateway. */
   agentModel?: string
+  agentEffort?: import('@shared/agents/effort').AgentEffort
   /** The GitHub issue this agent session was started on (see `CanvasNodeState.issueRef`).
    *  Display + run history only — never read back into a launch line. */
   issueRef?: IssueRef
@@ -837,7 +838,8 @@ export function createAgentNode(
    *  conversation. An id the resume grammar refuses (`resumeCommandWith` re-validates it against
    *  SAFE_SESSION_ID) yields NO node-level resume: the caller must check `canResumeWith` first —
    *  this factory never silently starts a fresh conversation under a resume request, it throws. */
-  resumeSessionId?: string
+  resumeSessionId?: string,
+  effort?: import('@shared/agents/effort').AgentEffort
 ): CanvasNode {
   const { label, color: agentColor } = resolveAgent(agentId)
   const settings = useSettings.getState().settings
@@ -912,6 +914,7 @@ export function createAgentNode(
     sessionId: resumeSessionId,
     permissionMode,
     model,
+    effort,
     sharedIdentity: codexSharedIdentity(ssh),
     approvalCaps: codexApprovalCaps(ssh)
   }
@@ -945,7 +948,8 @@ export function createAgentNode(
       // A model picked at creation (e.g. Transfer-to-agent-with-model). `withAgentModel` appends
       // `--model <value>` for a switch-capable agent and no-ops otherwise, so the line stays
       // byte-identical when no model is chosen.
-      model
+      model,
+      effort
     },
     // The boot-time snapshot of the desktop env (empty on browser/relay by design, where the
     // missing-env warning below is the honest outcome — the same markers the preview shows).
@@ -1008,6 +1012,7 @@ export function createAgentNode(
       // A model chosen at creation (Transfer-to-agent-with-model). Persisted so cold-restore and
       // later restarts keep it; `withAgentModel` re-applies it on relaunch. Only stamped when set.
       ...(model ? { agentModel: model } : {}),
+      ...(effort ? { agentEffort: effort } : {}),
       cwd: ssh ? ssh.remoteCwd : cwd,
       initialCommand: launchCommand,
       // The intent describes the plain line; a memory-deferred launch is not that line.
@@ -2895,6 +2900,7 @@ export function nodeStatesToFlow(states: CanvasNodeState[]): CanvasNode[] {
         highScore: n.highScore,
         agentId,
         agentModel: n.agentModel,
+        agentEffort: n.agentEffort,
         // Same seam rule as the icon: a git-shared file becoming live data. A malformed or hostile
         // reference becomes no binding (the node is kept — only the chip and history go).
         issueRef: normalizeIssueRef(n.issueRef),
@@ -3001,6 +3007,7 @@ export function flowToNodeStates(nodes: CanvasNode[], retainInitialCommand = tru
         agentId: n.data.agentId,
         workflowManaged: n.data.workflowManaged === true || undefined,
         agentModel: n.data.agentModel,
+        agentEffort: n.data.agentEffort,
         // Re-validated on the way OUT as well — the file is only as trustworthy as its last writer.
         issueRef: normalizeIssueRef(n.data.issueRef),
         openedBy: safeOpenedBy(n.data.openedBy),

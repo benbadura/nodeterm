@@ -611,6 +611,8 @@ export interface CanvasNodeState extends NodeTimestamps {
   agentId?: AgentId
   /** Model selected for this agent node through the shared model gateway. */
   agentModel?: string
+  /** Reasoning effort selected for this agent node. */
+  agentEffort?: import('./agents/effort').AgentEffort
   /**
    * Agent nodes started on a GitHub issue ("Start with agent" on an issue card, or
    * `open-agent --issue`): WHICH issue this session works on. It drives the binding chips (the

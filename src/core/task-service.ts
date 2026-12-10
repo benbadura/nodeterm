@@ -7,7 +7,7 @@ import { rankBetween } from '../shared/kanban-rank'
 import { issueKey, normalizeIssueRef } from '../shared/github-issue-ref'
 import { isSafeNodeId } from '../shared/safe-id'
 import { parseReadinessReport, READINESS_INPUT_MAX, type CodeSnapshot, type ReadinessFreshness, type ReadinessReportInput } from '../shared/task-readiness'
-import { latestTaskResult, latestTaskRun, taskCriteria, taskMeta, taskResultWarnings, taskText, TASK_STAGES,
+import { latestTaskResult, latestTaskRun, taskCriteria, taskExecution, taskMeta, taskResultWarnings, taskText, TASK_STAGES,
   type TaskAction, type TaskCreate, type TaskRecord, type TaskReply, type TaskRun, type TaskView } from '../shared/tasks'
 import type { NormalizedAgentEvent } from '../shared/agents/normalize'
 
@@ -139,6 +139,7 @@ export class TaskService {
         const t: TaskRecord = { version: 1, id: randomUUID(), revision: 0, title, description, criteria, criteriaRevision: 0,
           stage, rank: rankBetween(null, first?.rank ?? null), createdAt: now, updatedAt: now,
           planFirst: input.planFirst === true, autoReview: input.autoReview === true,
+          execution: taskExecution(input.execution),
           issueRef: ref, meta: taskMeta(input.meta), legacyNodeIds: input.legacyNodeId ? [input.legacyNodeId] : [],
           runs: [], results: [], captures: [], acceptances: [], events: [] }
         event(t, input.legacyNodeId ? 'Created from an existing session; its original history remains available.' : 'Task created.')
@@ -164,6 +165,7 @@ export class TaskService {
           if (JSON.stringify(criteria) !== JSON.stringify(t.criteria) || description !== t.description || title !== t.title) { t.criteriaRevision++; t.captures = [] }
           Object.assign(t, { title, description, criteria, planFirst: action.planFirst === true, autoReview: action.autoReview === true })
           if ('meta' in action) t.meta = taskMeta(action.meta)
+          if ('execution' in action) t.execution = taskExecution(action.execution)
           event(t, 'Task brief updated.')
         } else if (action.type === 'start' || action.type === 'approve-plan') {
           if (t.archivedAt || t.stage === 'done') throw new Error('Restore or reopen this task first.')
@@ -177,12 +179,17 @@ export class TaskService {
           if (role === 'review' && !latestTaskResult(t)) throw new Error('Submit an implementation result before requesting review.')
           const agentId = action.type === 'start' ? taskText(action.agentId, 150, true) : last!.agentId
           const accountId = action.type === 'start' ? action.accountId : last!.accountId
+          const defaults = t.execution?.agentId === agentId ? t.execution : undefined
+          const execution = taskExecution({ agentId,
+            model: action.type === 'approve-plan' ? last!.model : action.model === null ? undefined : action.model ?? defaults?.model,
+            effort: action.type === 'approve-plan' ? last!.effort : action.effort === null ? undefined : action.effort ?? defaults?.effort })!
           this.deps.validate(agentId, accountId)
           if (accountId !== undefined) taskText(accountId, 150, true)
           const instructions = action.type === 'start' ? taskText(action.instructions ?? '', 32000) : `Implement the approved plan:\n${last!.plan}`
           const implementation = latestTaskRun(t, 'implementation')
           const approval = action.type === 'approve-plan' ? Date.now() : implementation?.scopeRevision === t.criteriaRevision ? implementation.planApprovedAt : undefined
           const run: TaskRun = { id: action.requestId, nodeId: `task-${randomUUID()}`, hostId: this.deps.hostId, role, agentId, accountId,
+            model: execution.model, effort: execution.effort,
             state: 'queued', createdAt: Date.now(), updatedAt: Date.now(), instructions, scopeRevision: t.criteriaRevision,
             workspace: action.type === 'start' ? action.workspace : last?.workspace ?? 'worktree', planApprovedAt: approval }
           if (action.type === 'approve-plan') last!.planApprovedAt = Date.now()
@@ -368,7 +375,7 @@ export class TaskService {
     }).then(async t => {
       const r = latestTaskRun(t)!
       if (r.id !== binding.runId) return
-      if (!ev.errored && !ev.idle && ev.state === 'done' && t.autoReview && r.role === 'implementation' && t.results.some(result => result.runId === r.id) && !r.plan) await this.act(binding.projectId, t.id, t.revision, { type: 'start', requestId: `review-${r.id}`, agentId: r.agentId, accountId: r.accountId, role: 'review', workspace: 'current' })
+      if (!ev.errored && !ev.idle && ev.state === 'done' && t.autoReview && r.role === 'implementation' && t.results.some(result => result.runId === r.id) && !r.plan) await this.act(binding.projectId, t.id, t.revision, { type: 'start', requestId: `review-${r.id}`, agentId: r.agentId, accountId: r.accountId, model: r.model ?? null, effort: r.effort ?? null, role: 'review', workspace: 'current' })
       void this.drain(binding.projectId)
     }).catch(e => console.error('[tasks] agent update:', e))
     this.jobs.add(job)

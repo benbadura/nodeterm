@@ -6,7 +6,10 @@ import { snapshotNode, recreateNodeFromSnapshot, type ReopenNodeSnapshot } from 
 vi.mock('@renderer/state/settings', () => ({
   useSettings: { getState: () => ({ settings: { customAgents: [], defaultNodeWidth: undefined, defaultNodeHeight: undefined, agentLaunchCommands: {} } }) }
 }))
-vi.mock('@renderer/state/permissionMode', () => ({ claudeCliCapsNow: () => ({ sessionIdFlag: false }) }))
+vi.mock('@renderer/state/permissionMode', () => ({
+  claudeCliCapsNow: () => ({ sessionIdFlag: false }),
+  grokCliCapsNow: () => ({ sessionIdFlag: false })
+}))
 vi.mock('@renderer/state/codexIdentity', () => ({ codexSharedIdentity: () => undefined }))
 
 const baseCtx = () => ({
@@ -92,6 +95,16 @@ describe('recreateNodeFromSnapshot', () => {
     absolutePosition: { x: 10, y: 20 },
     data: { title: 'Note', color: '#ffd60a', group: null, text: 'hi' },
     ...over
+  })
+
+  it('reopens a configured agent with its chosen model and effort in the launch command', () => {
+    const node = recreateNodeFromSnapshot(snap({ type: 'terminal',
+      data: { title: 'Task agent', color: '#fff', group: null, agentId: 'claude', agentModel: 'sonnet', agentEffort: 'high' }
+    }), baseCtx())!
+    expect(node.data.agentModel).toBe('sonnet')
+    expect(node.data.agentEffort).toBe('high')
+    expect(node.data.initialCommand).toContain("--model 'sonnet'")
+    expect(node.data.initialCommand).toContain("'--effort' 'high'")
   })
 
   it('recreates a sticky at its absolute position when the parent is gone', () => {

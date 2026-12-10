@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AGENT_CONFIG, BUILTIN_AGENT_IDS, capabilityAgentId } from '@shared/agents/config'
 import type { Project, KanbanPriority } from '@shared/types'
-import { TASK_STAGES, latestTaskResult, latestTaskRun, taskAttention, taskBoardPreference, type TaskAction, type TaskCreate, type TaskRecord, type TaskReply, type TaskView } from '@shared/tasks'
+import { TASK_STAGES, latestTaskResult, latestTaskRun, taskAttention, taskBoardPreference, type TaskAction, type TaskCreate, type TaskExecutionSettings, type TaskRecord, type TaskReply, type TaskView } from '@shared/tasks'
 import type { CodeSnapshot } from '@shared/task-readiness'
 import type { GitHubIssueCardView } from '@shared/github-issues'
 import type { GitHubPullBoard } from '@shared/github-pull-status'
@@ -20,6 +19,7 @@ import type { KanbanSession } from './KanbanView'
 import { registerBoardKeys, type BoardKeyAction } from '../../lib/boardKeys'
 import { openDialogCount, useDialogStack } from '../dialog-stack'
 import { BoardModeContext, BoardModeSwitch } from './BoardModeSwitch'
+import { TaskExecutionFields } from './TaskExecutionFields'
 
 // One board is the workspace; the inspector owns decisions. Color conveys status only.
 export function TaskBoardGate({ projectId, global = false, sessions = [], onOpenNode, children }: {
@@ -210,10 +210,11 @@ function TaskForm({ projects, task, save }: { projects: Project[]; task?: TaskRe
   const [criteria, setCriteria] = useState(task?.criteria.map(c => c.text).join('\n') ?? '')
   const [planFirst, setPlanFirst] = useState(task?.planFirst ?? false)
   const [autoReview, setAutoReview] = useState(task?.autoReview ?? false)
+  const [execution, setExecution] = useState<TaskExecutionSettings>(task?.execution ?? { agentId: 'claude' })
   const [priority, setPriority] = useState<KanbanPriority | ''>(task?.meta?.priority ?? '')
   const [due, setDue] = useState(task?.meta?.dueAt ? new Date(task.meta.dueAt).toISOString().slice(0, 10) : '')
   const [busy, setBusy] = useState(false); const [error, setError] = useState('')
-  return <form onSubmit={async e => { e.preventDefault(); setBusy(true); setError(''); try { await save(projectId, { title, description, planFirst, autoReview, meta: { ...task?.meta, priority: priority || undefined, dueAt: due ? new Date(`${due}T12:00:00`).getTime() : undefined }, criteria: criteria.split('\n').map(s => s.trim()).filter(Boolean).map((text, i) => ({ id: task?.criteria[i]?.id ?? uuid(), text })) }) } catch (e) { setError(message(e)) } finally { setBusy(false) } }}>
+  return <form onSubmit={async e => { e.preventDefault(); setBusy(true); setError(''); try { await save(projectId, { title, description, planFirst, autoReview, execution, meta: { ...task?.meta, priority: priority || undefined, dueAt: due ? new Date(`${due}T12:00:00`).getTime() : undefined }, criteria: criteria.split('\n').map(s => s.trim()).filter(Boolean).map((text, i) => ({ id: task?.criteria[i]?.id ?? uuid(), text })) }) } catch (e) { setError(message(e)) } finally { setBusy(false) } }}>
     {projects.length > 1 && <label>Project<select value={projectId} onChange={e => setProject(e.target.value)}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
     <label>Title<input autoFocus required maxLength={200} value={title} onChange={e => setTitle(e.target.value)} placeholder="What should be achieved?" /></label>
     <label>Brief<textarea maxLength={32000} value={description} onChange={e => setDescription(e.target.value)} placeholder="Context, expected behavior and constraints" /></label>
@@ -221,6 +222,7 @@ function TaskForm({ projects, task, save }: { projects: Project[]; task?: TaskRe
     <div className="task-inline"><label>Priority<select value={priority} onChange={e => setPriority(e.target.value as typeof priority)}><option value="">No priority</option>{(['low', 'medium', 'high', 'urgent'] as const).map(p => <option key={p} value={p}>{p}</option>)}</select></label><label>Due date<input type="date" value={due} onChange={e => setDue(e.target.value)} /></label></div>
     <label className="task-check"><input type="checkbox" checked={planFirst} onChange={e => setPlanFirst(e.target.checked)} />Approve a plan before implementation</label>
     <label className="task-check"><input type="checkbox" checked={autoReview} onChange={e => setAutoReview(e.target.checked)} />Request an independent review after implementation</label>
+    <TaskExecutionFields value={execution} onChange={setExecution} disabled={busy} />
     {error && <p role="alert" className="task-error">{error}</p>}<button className="task-primary" disabled={busy}>{task ? 'Save brief' : 'Create task'}</button>
   </form>
 }
@@ -264,21 +266,31 @@ function TaskDetail({ project, taskId, close, changed, onOpenNode, onOriginal }:
   const api = window.nodeTerminal.tasks
   const [view, setView] = useState<TaskView>(); const [error, setError] = useState(''); const [busy, setBusy] = useState(false)
   const [tab, setTab] = useState('summary'); const [editing, setEditing] = useState(false)
-  const [agentId, setAgent] = useState('claude'); const [accountId, setAccount] = useState('')
+  const [execution, setExecution] = useState<TaskExecutionSettings>({ agentId: 'claude' })
+  const executionSource = useRef<{ taskId: string; runId?: string; defaults: string }>()
   const [workspace, setWorkspace] = useState<'worktree' | 'current'>('worktree'); const [instructions, setInstructions] = useState('')
   const [comment, setComment] = useState(''); const [summary, setSummary] = useState(''); const [snapshot, setSnapshot] = useState<CodeSnapshot>()
   const [diff, setDiff] = useState<string>(); const [pulls, setPulls] = useState<GitHubPullBoard>()
   const [ack, setAck] = useState(false); const [issueMessage, setIssueMessage] = useState(''); const [attachNode, setAttachNode] = useState('')
-  const settings = useSettings(s => s.settings)
   const load = useCallback(async () => { try { const next = value(await api.read(project.id, taskId)); setView(prev => prev && prev.task.revision > next.task.revision ? prev : next) } catch (e) { setError(message(e)) } }, [api, project.id, taskId])
   useEffect(() => { void load(); const off = api.onChanged(id => { if (id === project.id) void load() }); const timer = setInterval(() => { if (document.visibilityState !== 'hidden') void load() }, 5000); return () => { off(); clearInterval(timer) } }, [api, load, project.id])
   useEffect(() => { void window.nodeTerminal.githubIssues.pullStatus(project.id).then(setPulls).catch(() => {}) }, [project.id])
   const task = view?.task; const run = task && latestTaskRun(task); const result = task && latestTaskResult(task)
+  const executionKey = task ? `${task.id}:${run?.id ?? ''}:${JSON.stringify(task.execution ?? null)}` : ''
+  useEffect(() => {
+    if (!task) return
+    const defaults = JSON.stringify(task.execution ?? null)
+    const previous = executionSource.current
+    if (previous?.taskId === task.id && previous.runId === run?.id && previous.defaults === defaults) return
+    const edited = previous?.taskId === task.id && previous.defaults !== defaults
+    executionSource.current = { taskId: task.id, runId: run?.id, defaults }
+    setExecution(edited ? task.execution ?? { agentId: 'claude' } : run ? { agentId: run.agentId, accountId: run.accountId, model: run.model, effort: run.effort } : task.execution ?? { agentId: 'claude' })
+  }, [executionKey, task, run])
   useEffect(() => setAck(false), [result?.id, view?.freshness, task?.criteriaRevision, view?.warnings.join('\0')])
   const live = useAgentStatus(s => s.byId[run?.nodeId ?? ''])
   const execute = async (fn: () => Promise<unknown>) => { setBusy(true); setError(''); try { await fn(); await load(); await changed() } catch (e) { setError(message(e)) } finally { setBusy(false) } }
   const act = (action: TaskAction) => execute(async () => { value(await api.act(project.id, taskId, task!.revision, action)) })
-  const start = (role: 'implementation' | 'review') => act({ type: 'start', requestId: uuid(), agentId, accountId: accountId || undefined, workspace, role, instructions })
+  const start = (role: 'implementation' | 'review') => act({ type: 'start', requestId: uuid(), ...execution, model: execution.model || null, effort: execution.effort ?? null, workspace, role, instructions })
   const open = (id: string) => { close(); onOpenNode(id, project.id) }
   const openUrl = (url: string) => { window.nodeTerminal.shell.openExternal(url) }
   if (!task || !view) return <p role="status">{error || 'Loading task…'}</p>
@@ -306,7 +318,7 @@ function TaskDetail({ project, taskId, close, changed, onOpenNode, onOriginal }:
     {error && <p className="task-error" role="alert">{error}</p>}
     <nav className="task-detail__tabs" aria-label="Task details">{['summary', 'evidence', 'sessions'].map(t => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t === 'summary' ? 'Summary' : t === 'evidence' ? 'Changes & checks' : 'Sessions & history'}</button>)}</nav>
     {tab === 'summary' && <>
-      {editing ? <TaskForm projects={[project]} task={task} save={async (_id, input) => { value(await api.act(project.id, taskId, task.revision, { type: 'edit', title: input.title, description: input.description!, criteria: input.criteria!, planFirst: !!input.planFirst, autoReview: !!input.autoReview, meta: input.meta })); setEditing(false); await load(); await changed() }} /> : <>
+      {editing ? <TaskForm projects={[project]} task={task} save={async (_id, input) => { value(await api.act(project.id, taskId, task.revision, { type: 'edit', title: input.title, description: input.description!, criteria: input.criteria!, planFirst: !!input.planFirst, autoReview: !!input.autoReview, meta: input.meta, execution: input.execution })); setEditing(false); await load(); await changed() }} /> : <>
         <p className="task-prose">{task.description || 'Add context and acceptance criteria before starting.'}</p>
         {task.meta && <p className="task-muted">{[task.meta.priority, task.meta.dueAt ? `Due ${new Date(task.meta.dueAt).toLocaleDateString()}` : '', task.meta.assignees?.map(a => a.name).join(', '), task.meta.labels?.map(id => project.kanban?.labels?.find(l => l.id === id)?.name ?? id).join(', ')].filter(Boolean).join(' · ')}</p>}
         {!!task.criteria.length && <section><h3>Acceptance criteria</h3><ul>{task.criteria.map(c => <li key={c.id}>{c.text}</li>)}</ul></section>}
@@ -316,9 +328,9 @@ function TaskDetail({ project, taskId, close, changed, onOpenNode, onOriginal }:
       {result && <section className="task-result"><h3>Implementation result</h3><p className="task-prose">{result.summary}</p><small className="task-muted">{result.author} · {new Date(result.at).toLocaleString()}</small></section>}
       {run?.role === 'review' && task.results.filter(r => r.runId === run.id).slice(-1).map(r => <section key={r.id} className="task-result"><h3>Review result</h3><p className="task-prose">{r.summary}</p>{r.report?.review.items.flatMap((v, i) => v.findings.map((f, j) => <p key={`${i}:${j}`}>{f.severity} · {f.summary}{f.file && ` (${f.file}${f.line ? `:${f.line}` : ''})`}</p>))}</section>)}
       {linkedPulls.map(p => <p key={p.number}>PR #{p.number} · {p.lifecycle}{p.ci && ` · CI ${p.ci}`}{p.merge && ` · ${p.merge}`}{pulls?.stale && ' · last known status'}</p>)}
-      {task.stage !== 'done' && !task.archivedAt && <section className="task-run-controls"><h3>{run ? 'Continue work' : 'Start implementation'}</h3>
-        <div className="task-inline"><label>Agent<select value={agentId} onChange={e => { setAgent(e.target.value); setAccount('') }}>{BUILTIN_AGENT_IDS.filter(id => !settings.disabledAgents?.includes(id)).map(id => <option key={id} value={id}>{AGENT_CONFIG[id].label}</option>)}{settings.customAgents.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}</select></label>
-          {capabilityAgentId(agentId) === 'claude' && <label>Account<select value={accountId} onChange={e => setAccount(e.target.value)}><option value="">Project default</option>{settings.claudeAccounts.filter(a => !a.host && !a.pending).map(a => <option key={a.id} value={a.id}>{a.label}</option>)}</select></label>}
+      {!editing && task.stage !== 'done' && !task.archivedAt && <section className="task-run-controls"><h3>{run ? 'Continue work' : 'Start implementation'}</h3>
+        <TaskExecutionFields value={execution} onChange={setExecution} disabled={busy || running} />
+        <div className="task-inline">
           {!task.checkout && <label>Workspace<select value={workspace} onChange={e => setWorkspace(e.target.value as typeof workspace)}><option value="worktree">Separate worktree (Git)</option><option value="current">Current checkout</option></select></label>}
         </div>
         {task.checkout && <p className="task-muted">Checkout: <code>{task.checkout.cwd}</code>{task.checkout.branch && ` · ${task.checkout.branch}`}</p>}
@@ -347,7 +359,7 @@ function TaskDetail({ project, taskId, close, changed, onOpenNode, onOriginal }:
       </section>}
     </>}
     {tab === 'sessions' && <>
-      <h3>Agent runs</h3>{!task.runs.length && <p className="task-muted">No agent runs yet.</p>}{[...task.runs].reverse().map(r => <div className="task-history-row" key={r.id}><span><strong>{r.role} · {r.agentId}</strong><small>{r.state} · {new Date(r.createdAt).toLocaleString()}</small>{r.error && <p>{r.error}</p>}</span><button onClick={() => open(r.nodeId)}>Open session →</button></div>)}
+      <h3>Agent runs</h3>{!task.runs.length && <p className="task-muted">No agent runs yet.</p>}{[...task.runs].reverse().map(r => <div className="task-history-row" key={r.id}><span><strong>{r.role} · {r.agentId}</strong><small>{r.state} · {new Date(r.createdAt).toLocaleString()}</small>{(r.model || r.effort) && <small>{r.model || 'Agent default model'}{r.effort && ` · ${r.effort} effort`}</small>}{r.error && <p>{r.error}</p>}</span><button onClick={() => open(r.nodeId)}>Open session →</button></div>)}
       {task.legacyNodeIds.map(id => <p key={id}><button onClick={() => { close(); onOriginal(id) }}>Original session · {id}</button><span className="task-muted"> · original comments and readiness history</span></p>)}
       {task.stage !== 'done' && <div className="task-inline"><label>Attach an existing session<select value={attachNode} onChange={e => setAttachNode(e.target.value)}><option value="">Choose session</option>{project.nodes.filter(n => n.agentId && !n.ssh && !n.sshRemoteTmux).map(n => <option key={n.id} value={n.id}>{n.title}</option>)}</select></label><button disabled={busy || !attachNode || running} onClick={() => void act({ type: 'attach', nodeId: attachNode })}>Attach without sending instructions</button></div>}
       <h3>Activity & decisions</h3>{[...task.events].reverse().map(e => <div className="task-history-row" key={e.id}><span><p className="task-prose">{e.text}</p><small>{e.author} · {new Date(e.at).toLocaleString()}</small></span></div>)}

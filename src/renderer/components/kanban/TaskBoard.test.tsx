@@ -21,6 +21,7 @@ const project: Project = { id: 'p', name: 'Project', cwd: '/local/project', node
 const task = (id: string, stage: TaskRecord['stage'] = 'todo'): TaskRecord => ({ version: 1, id, revision: 1, title: `Task ${id}`, description: 'An observable outcome', criteria: [{ id: 'c1', text: 'Works' }], criteriaRevision: 0, stage, rank: id, createdAt: 1, updatedAt: 1, planFirst: false, autoReview: false, legacyNodeIds: [], runs: [], captures: [], results: [], acceptances: [], events: [] })
 const button = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === text)!
 const click = async (element: HTMLElement) => { await act(async () => { element.click() }) }
+const select = async (element: HTMLSelectElement, value: string) => { await act(async () => { element.value = value; element.dispatchEvent(new Event('change', { bubbles: true })) }) }
 const input = async (element: HTMLInputElement | HTMLTextAreaElement, text: string) => { await act(async () => {
   const proto = element.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
   Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(element, text)
@@ -98,10 +99,47 @@ it('creates a task brief with criteria and optional planning, then opens its sum
   await input(form.querySelector('input')!, 'Improve search')
   const areas = form.querySelectorAll('textarea'); await input(areas[0], 'Users can find records quickly.'); await input(areas[1], 'Enter finds a record\nEscape clears the query')
   await click(form.querySelector('input[type="checkbox"]')!)
+  await input(form.querySelector<HTMLInputElement>('[aria-label="Model"]')!, 'sonnet')
+  await select(form.querySelector<HTMLSelectElement>('[aria-label="Effort"]')!, 'high')
   await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-  expect(api.create).toHaveBeenCalledWith('p', expect.objectContaining({ title: 'Improve search', planFirst: true, autoReview: false, criteria: [expect.objectContaining({ text: 'Enter finds a record' }), expect.objectContaining({ text: 'Escape clears the query' })] }))
+  expect(api.create).toHaveBeenCalledWith('p', expect.objectContaining({ title: 'Improve search', planFirst: true, autoReview: false, execution: { agentId: 'claude', model: 'sonnet', effort: 'high' }, criteria: [expect.objectContaining({ text: 'Enter finds a record' }), expect.objectContaining({ text: 'Escape clears the query' })] }))
   expect(host.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Improve search')
   expect(button('Summary').getAttribute('aria-pressed')).toBe('true')
+  expect(host.querySelector<HTMLInputElement>('[aria-label="Model"]')!.value).toBe('sonnet')
+  expect(host.querySelector<HTMLSelectElement>('[aria-label="Effort"]')!.value).toBe('high')
+  await click(button('Prepare plan'))
+  expect(api.act).toHaveBeenCalledWith('p', 'created', 1, expect.objectContaining({ type: 'start', agentId: 'claude', model: 'sonnet', effort: 'high' }))
+})
+
+it('clears incompatible model and effort choices when the agent changes', async () => {
+  await mount(); await click(button('+ New task'))
+  const agent = () => host.querySelector<HTMLSelectElement>('[aria-label="Agent"]')!
+  const effort = () => host.querySelector<HTMLSelectElement>('[aria-label="Effort"]')!
+  await input(host.querySelector<HTMLInputElement>('[aria-label="Model"]')!, 'opus')
+  await select(effort(), 'max')
+  await select(agent(), 'codex')
+  expect(host.querySelector<HTMLInputElement>('[aria-label="Model"]')!.value).toBe('')
+  expect(effort().value).toBe('')
+  expect(effort().querySelector('option[value="max"]')).toBeNull()
+  expect(effort().querySelector('option[value="xhigh"]')).not.toBeNull()
+  await select(agent(), 'gemini')
+  expect(host.querySelector('[aria-label="Model"]')).toBeNull()
+  expect(host.querySelector('[aria-label="Effort"]')).toBeNull()
+})
+
+it('keeps next-run choices while polling and can explicitly return to agent defaults', async () => {
+  tasks[0].execution = { agentId: 'codex', model: 'my-model', effort: 'xhigh' }
+  await mount(); await click(host.querySelector<HTMLButtonElement>('[data-task-card="a"]')!)
+  expect(host.querySelector<HTMLInputElement>('[aria-label="Model"]')!.value).toBe('my-model')
+  await input(host.querySelector<HTMLInputElement>('[aria-label="Model"]')!, 'another-model')
+  await select(host.querySelector<HTMLSelectElement>('[aria-label="Effort"]')!, 'low')
+  await act(async () => listener('p'))
+  expect(host.querySelector<HTMLInputElement>('[aria-label="Model"]')!.value).toBe('another-model')
+  expect(host.querySelector<HTMLSelectElement>('[aria-label="Effort"]')!.value).toBe('low')
+  await input(host.querySelector<HTMLInputElement>('[aria-label="Model"]')!, '')
+  await select(host.querySelector<HTMLSelectElement>('[aria-label="Effort"]')!, '')
+  await click(button('Start task'))
+  expect(api.act).toHaveBeenCalledWith('p', 'a', 1, expect.objectContaining({ type: 'start', agentId: 'codex', model: null, effort: null }))
 })
 it('requires a conscious acceptance despite gaps and sends the exact result id and revision', async () => {
   tasks[0].stage = 'ready_for_acceptance'

@@ -1079,6 +1079,7 @@ export async function startServer(
                 sessionId: entry.sessionId,
                 permissionMode,
                 model: node.agentModel,
+                effort: node.agentEffort,
                 launchCmdOverride: settings.agentLaunchCommands?.[entry.agentId as BuiltinAgentId],
                 sharedIdentity,
                 approvalCaps: { codexApprovalValues: codexCaps.approvalValues, codexNoDaemon: codexCaps.noDaemon ?? null }

@@ -69,7 +69,7 @@ describe('stateToReopenSnapshot', () => {
       id: 'e1', closedAt: 1,
       node: {
         id: 'n1', kind: 'terminal', position: { x: 1, y: 2 }, size: { width: 10, height: 20 },
-        title: 'shell', color: '#fff', group: null, parentId: 'grp-1', cwd: '/tmp/x', agentId: 'claude'
+        title: 'shell', color: '#fff', group: null, parentId: 'grp-1', cwd: '/tmp/x', agentId: 'claude', agentModel: 'sonnet', agentEffort: 'high'
       },
       absolutePosition: { x: 100, y: 200 }
     }
@@ -82,6 +82,8 @@ describe('stateToReopenSnapshot', () => {
     expect(snap.size).toEqual({ width: 10, height: 20 })
     expect(snap.data.cwd).toBe('/tmp/x')
     expect(snap.data.agentId).toBe('claude')
+    expect(snap.data.agentModel).toBe('sonnet')
+    expect(snap.data.agentEffort).toBe('high')
   })
 
   // The persisted twin lives in workspace.json — hand-editable — so the icon is re-validated

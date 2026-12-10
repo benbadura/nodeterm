@@ -890,7 +890,7 @@ describe('model on agent node factory', () => {
 })
 
 describe('accountId serialization', () => {
-  it('round-trips data.accountId on a terminal node', () => {
+  it('round-trips account, model and effort on a terminal node', () => {
     const node = {
       id: 'term-1',
       type: 'terminal',
@@ -903,15 +903,18 @@ describe('accountId serialization', () => {
         group: null,
         agentId: 'claude',
         agentModel: 'openai/gpt-5',
+        agentEffort: 'high',
         accountId: 'a1'
       }
     } as unknown as CanvasNode
     const states = flowToNodeStates([node])
     expect(states[0].accountId).toBe('a1')
     expect(states[0].agentModel).toBe('openai/gpt-5')
+    expect(states[0].agentEffort).toBe('high')
     const back = nodeStatesToFlow(states)
     expect(back[0].data.accountId).toBe('a1')
     expect(back[0].data.agentModel).toBe('openai/gpt-5')
+    expect(back[0].data.agentEffort).toBe('high')
   })
   it('leaves accountId undefined when unset', () => {
     const node = {

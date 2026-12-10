@@ -126,6 +126,13 @@ async function expectFailure(
 }
 
 describe("prepareAgentLaunch logical argv", () => {
+  it.each([
+    ["claude", "high", "'claude' 'hello' '--model' 'my-model' '--effort' 'high'"],
+    ["codex", "xhigh", "'codex' 'hello' '--model' 'my-model' '-c' 'model_reasoning_effort=\"xhigh\"'"],
+  ] as const)("passes the selected model and effort to %s", async (agentId, effort, command) => {
+    await expect(prepareAgentLaunch(start(agentId, { prompt: "hello" }), "posix",
+      builtinContext(agentId, { model: "my-model", effort }))).resolves.toEqual({ command });
+  });
   it("keeps the historical no-separator order and validates a minted Claude id", async () => {
     await expect(
       prepareAgentLaunch(
@@ -561,6 +568,15 @@ describe("prepareAgentLaunch runtime trust checks", () => {
 });
 
 describe("PowerShell executable classification", () => {
+  it("preserves Codex effort TOML quotes in native Windows arguments", async () => {
+    const plan = await prepareAgentLaunch(start("codex", { prompt: "hello" }), "pwsh", builtinContext("codex", {
+      model: "my-model", effort: "xhigh",
+      resolveExecutableKind: async () => ({ kind: "native", executable: "C:\\Tools\\codex.exe" }),
+    }));
+    expect(plan.command).toBe(
+      "$ntAgent = Start-Process -FilePath 'C:\\Tools\\codex.exe' -ArgumentList 'hello --model my-model -c \"model_reasoning_effort=\\\"xhigh\\\"\"' -NoNewWindow -Wait -PassThru ; $global:LASTEXITCODE = $ntAgent.ExitCode",
+    );
+  });
   it("uses a trusted resolver for a bare executable and the resolved path", async () => {
     const resolveExecutableKind = vi.fn(async () => ({
       kind: "native" as const,

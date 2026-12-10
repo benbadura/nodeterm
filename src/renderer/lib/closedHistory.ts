@@ -156,6 +156,7 @@ export function stateToReopenSnapshot(entry: ClosedSessionEntry): ReopenNodeSnap
       highScore: n.highScore,
       agentId: n.agentId,
       agentModel: n.agentModel,
+      agentEffort: n.agentEffort,
       accountId: n.accountId,
       agentSessionId: n.agentSessionId,
       ssh: n.ssh,

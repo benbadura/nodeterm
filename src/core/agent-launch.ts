@@ -18,6 +18,7 @@ import { SAFE_SESSION_ID } from "../shared/session-id";
 import { withAgentModel } from "../shared/agents/model-gateway";
 import { shellSplit } from "../shared/shell-quote";
 import { isRecord } from "../shared/is-record";
+import { agentEffortArgs, type AgentEffort } from "../shared/agents/effort";
 
 /** The parser that owns a live local Windows-profile terminal. */
 export type AgentLaunchDialect =
@@ -55,6 +56,7 @@ export type TrustedCustomAgentLaunchConfig = Pick<
 export interface AgentLaunchTrustedContext {
   /** Model selected by the host for a saved workflow stage. */
   model?: string;
+  effort?: AgentEffort;
   expectedAgentId: AgentId;
   customAgent?: TrustedCustomAgentLaunchConfig;
   sharedIdentityAvailable: boolean;
@@ -380,7 +382,8 @@ function logicalLaunch(
       : [];
   if (context.model !== undefined && !safeText(context.model, 256)) fail("invalid-intent");
   const modeFlags = [...approval, ...noDaemon,
-    ...shellSplit(withAgentModel("", config.id, context.model))];
+    ...shellSplit(withAgentModel("", config.id, context.model)),
+    ...agentEffortArgs(config.id, context.effort)];
 
   if (intent.action === "resume") {
     if (!config.builtin || !canResume(config.id)) fail("agent-unavailable");

@@ -4,6 +4,7 @@ import { assembleLaunchCommand, assembleResumeCommand, promptFilePathError } fro
 import { setCustomAgentBaseResolver } from './config'
 import { modelGatewayEnv } from './model-gateway'
 import type { CustomAgent } from '../types'
+import { shellSplit } from '../shell-quote'
 
 const ENV = { MY_MODEL: 'sonnet', MY_TOKEN: 'sk-abc' }
 
@@ -24,6 +25,19 @@ const aider: CustomAgent = {
 afterEach(() => setCustomAgentBaseResolver(null))
 
 describe('assembleLaunchCommand — builtins (byte-identical to the historical path)', () => {
+  it.each([
+    ['claude', 'max', ['--effort', 'max']],
+    ['codex', 'xhigh', ['-c', 'model_reasoning_effort="xhigh"']]
+  ] as const)('keeps the chosen model and %s effort on launch and resume', (agentId, effort, flags) => {
+    const launch = shellSplit(assembleLaunchCommand({ agentId, initialPrompt: 'Implement this task', model: 'my-model', effort, sessionId: 'session', sessionIdFlagSupported: true }, ENV).command)
+    const resumed = shellSplit(assembleResumeCommand({ agentId, sessionId: 'session', model: 'my-model', effort }, ENV).command)
+    for (const args of [launch, resumed]) {
+      expect(args.slice(args.indexOf('--model'), args.indexOf('--model') + 2)).toEqual(['--model', 'my-model'])
+      expect(args.slice(-flags.length)).toEqual([...flags])
+    }
+    expect(launch).toContain('Implement this task')
+    expect(resumed).toContain('session')
+  })
   it('claude bare', () => {
     expect(assembleLaunchCommand({ agentId: 'claude' }, ENV).command).toBe('claude')
   })

@@ -16,7 +16,11 @@ The all-project scope includes enabled local projects.
 
 1. Create a brief and observable acceptance criteria. Optionally require plan approval or an
    automatic review. The defaults are direct implementation and review on demand.
-2. Choose an agent and, for Claude, a local account. Git projects default to a separate branch
+2. Choose an agent, a model ID (or leave it at the agent's default), and an effort level for
+   Claude or Codex. The creation form saves these choices; each run records its own selection.
+   Plan approval and automatic review retain the implementation run's model and effort. You can
+   change the choices before starting a correction or a manual review. For Claude, choose a local
+   account as needed. Git projects default to a separate branch
    and worktree. Choose **Current checkout** to work there instead. Non-Git projects use the
    current folder and cannot provide Git snapshot verification.
 3. Start the task. The host launches a persistent session in the background; hiding the board

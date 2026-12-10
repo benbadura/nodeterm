@@ -114,7 +114,7 @@ export function createTaskRuntime(d: WorkflowRuntimeDeps): TaskService {
       const accountId = run.accountId ?? (capabilityAgentId(run.agentId) === 'claude' ? p.defaultAccountId : undefined)
       service.deps.validate(run.agentId, accountId)
       await launchBackgroundAgent(d, p, { cwd: task.checkout!.cwd, groupId: task.checkout!.groupId,
-        nodeId: run.nodeId, title: `${task.title} · ${run.role}`, agentId: run.agentId, accountId,
+        nodeId: run.nodeId, title: `${task.title} · ${run.role}`, agentId: run.agentId, accountId, model: run.model, effort: run.effort,
         issueRef: task.issueRef, brief, previousNodeIds: task.runs.filter(r => r.id !== run.id).map(r => r.nodeId).concat(task.legacyNodeIds),
         mayDeliver: async () => enabled(id) && d.available() && d.ownsDurableState !== false && await mayDeliver() })
     }

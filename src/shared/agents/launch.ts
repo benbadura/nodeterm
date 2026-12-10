@@ -29,6 +29,7 @@ import { withPermissionMode, type ApprovalCaps } from './approval-mode'
 import { resolveAgentConfig } from './custom-agent'
 import { withAgentModel } from './model-gateway'
 import { withCodexNoDaemon } from './codex-daemon'
+import { withAgentEffort, type AgentEffort } from './effort'
 
 export interface LaunchInputs {
   agentId: AgentId
@@ -57,6 +58,7 @@ export interface LaunchInputs {
   permissionMode?: AgentPermissionMode
   /** Per-node model override, applied through the effective base harness. */
   model?: string
+  effort?: AgentEffort
   /** A minted session id for FIRST launch (claude-base only, when the CLI supports `--session-id`).
    *  Ignored on resume. */
   sessionId?: string
@@ -85,6 +87,7 @@ export interface ResumeInputs {
   permissionMode?: AgentPermissionMode
   /** Per-node model override, applied through the effective base harness. */
   model?: string
+  effort?: AgentEffort
   /** Should a SHARED_IDENTITY_CAPABLE agent (codex) name its managed launcher on resume? Same
    *  semantics as `LaunchInputs.sharedIdentity`. */
   sharedIdentity?: boolean
@@ -235,9 +238,9 @@ export function assembleLaunchCommand(
     // Session-id minting: claude-base + CLI supports the flag. On resume this branch is never
     // taken (assembleResumeCommand does not pass sessionId).
     if (inputs.sessionId && mintsSessionId(capId) && inputs.sessionIdFlagSupported) {
-      return withAgentModel(withSessionId(withMode, capId, inputs.sessionId), capId, inputs.model)
+      return withAgentEffort(withAgentModel(withSessionId(withMode, capId, inputs.sessionId), capId, inputs.model), capId, inputs.effort)
     }
-    return withAgentModel(withMode, capId, inputs.model)
+    return withAgentEffort(withAgentModel(withMode, capId, inputs.model), capId, inputs.effort)
   }
 
   const composed = usesSep ? `${flagged(baseCmd)} ${sep} ${promptArg}` : flagged(withPrompt)
@@ -278,7 +281,7 @@ export function assembleResumeCommand(
     ? withPermissionMode(base, capId, inputs.permissionMode, inputs.approvalCaps ?? {})
     : base
   const command = withCodexNoDaemon(
-    withAgentModel(withMode, capId, inputs.model),
+    withAgentEffort(withAgentModel(withMode, capId, inputs.model), capId, inputs.effort),
     capId,
     inputs.approvalCaps ?? {}
   )

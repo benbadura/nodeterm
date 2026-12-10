@@ -8765,6 +8765,13 @@ button.group-node__setup:disabled {
   color: var(--text);
 }
 
+.group-node__wt-btn--label {
+  width: auto;
+  min-width: 22px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
 /* Ungroup, top-right, revealed on hover or when selected. One action, so no gap: the frame's
    × called the same handler under a second name and was removed. */
 .group-node__actions {

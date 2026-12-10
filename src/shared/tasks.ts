@@ -2,6 +2,12 @@ import type { AcceptanceCriterion, CodeSnapshot, ReadinessFreshness, ReadinessRe
 import { parseAcceptance, reportCompleteness } from './task-readiness'
 import type { IssueRef } from './github-issue-ref'
 import type { KanbanCardMeta } from './types'
+import { normalizedAgentModel } from './agents/model-gateway'
+import { agentEffortArgs, type AgentEffort } from './agents/effort'
+
+export interface TaskExecutionSettings {
+  agentId: string; accountId?: string; model?: string; effort?: AgentEffort
+}
 
 export const TASK_STAGES = [
   { id: 'todo', label: 'To do' }, { id: 'in_progress', label: 'In progress' },
@@ -11,6 +17,7 @@ export type TaskStage = typeof TASK_STAGES[number]['id']
 export type TaskRunState = 'queued' | 'starting' | 'working' | 'waiting' | 'idle' | 'failed' | 'reported' | 'unknown'
 export interface TaskRun {
   id: string; nodeId: string; hostId: string; role: 'implementation' | 'review'; agentId: string; accountId?: string
+  model?: string; effort?: AgentEffort
   state: TaskRunState; createdAt: number; updatedAt: number; error?: string; instructions?: string
   plan?: string; planApprovedAt?: number; workspace?: 'worktree' | 'current'; scopeRevision?: number; settledAt?: number
 }
@@ -26,6 +33,7 @@ export interface TaskRecord {
   version: 1; id: string; revision: number; title: string; description: string; criteria: AcceptanceCriterion[]
   criteriaRevision: number; stage: TaskStage; rank: string; createdAt: number; updatedAt: number; archivedAt?: number
   planFirst: boolean; autoReview: boolean; meta?: Omit<KanbanCardMeta, 'nodeId'>; issueRef?: IssueRef
+  execution?: TaskExecutionSettings
   legacyNodeIds: string[]; runs: TaskRun[]; results: TaskResult[]; acceptances: TaskAcceptance[]; events: TaskEvent[]
   checkout?: { cwd: string; baseCommit?: string; branch?: string; groupId?: string; repoPath?: string; hostId: string }
   captures: Array<{ runId: string; snapshot: CodeSnapshot }>
@@ -38,12 +46,13 @@ export function taskBoardPreference(settings: { taskBoards?: Record<string, Task
 }
 export interface TaskCreate {
   title: string; description?: string; criteria?: AcceptanceCriterion[]; planFirst?: boolean; autoReview?: boolean
+  execution?: TaskExecutionSettings
   issueRef?: IssueRef; legacyNodeId?: string; stage?: TaskStage; meta?: Omit<KanbanCardMeta, 'nodeId'>
 }
 export type TaskAction =
-  | { type: 'edit'; title: string; description: string; criteria: AcceptanceCriterion[]; planFirst: boolean; autoReview: boolean; meta?: TaskRecord['meta'] }
+  | { type: 'edit'; title: string; description: string; criteria: AcceptanceCriterion[]; planFirst: boolean; autoReview: boolean; meta?: TaskRecord['meta']; execution?: TaskExecutionSettings }
   | { type: 'move'; stage: TaskStage; beforeId?: string }
-  | { type: 'start'; requestId: string; agentId: string; accountId?: string; workspace: 'worktree' | 'current'; role?: 'implementation' | 'review'; instructions?: string }
+  | { type: 'start'; requestId: string; agentId: string; accountId?: string; model?: string | null; effort?: AgentEffort | null; workspace: 'worktree' | 'current'; role?: 'implementation' | 'review'; instructions?: string }
   | { type: 'approve-plan'; requestId: string }
   | { type: 'attach'; nodeId: string }
   | { type: 'cancel-queued' } | { type: 'confirm-settled' }
@@ -78,6 +87,16 @@ export function taskText(value: unknown, max = 8000, required = false): string {
   return value.trim()
 }
 export function taskCriteria(value: unknown): AcceptanceCriterion[] { return parseAcceptance(value ?? []) }
+export function taskExecution(value: unknown): TaskExecutionSettings | undefined {
+  if (value === undefined) return undefined
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid task execution settings.')
+  const v = value as TaskExecutionSettings
+  const agentId = taskText(v.agentId, 150, true)
+  const model = v.model === undefined ? undefined : taskText(v.model, 256)
+  if (model && !normalizedAgentModel(agentId, model)) throw new Error('Choose a supported model for this agent.')
+  agentEffortArgs(agentId, v.effort)
+  return { agentId, accountId: v.accountId === undefined ? undefined : taskText(v.accountId, 150, true), model: model || undefined, effort: v.effort }
+}
 export function taskMeta(value: unknown): TaskRecord['meta'] {
   if (value === undefined) return undefined
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid task metadata.')

@@ -4,7 +4,7 @@ import { writeFileAtomic } from './fs-atomic'
 import { isSafeNodeId } from '../shared/safe-id'
 import { isValidRank } from '../shared/kanban-rank'
 import { normalizeIssueRef } from '../shared/github-issue-ref'
-import { TASK_STAGES, taskCriteria, taskMeta, taskText, type TaskRecord } from '../shared/tasks'
+import { TASK_STAGES, taskCriteria, taskExecution, taskMeta, taskText, type TaskRecord } from '../shared/tasks'
 import { parseReadinessReport } from '../shared/task-readiness'
 
 const MAX = 64 * 1024 * 1024
@@ -22,6 +22,7 @@ export function decodeTask(raw: string, expectedId: string): TaskRecord {
     ![t.runs, t.results, t.acceptances, t.events, t.captures, t.legacyNodeIds].every(Array.isArray)) throw new Error('Invalid task history; its file was left untouched.')
   taskText(t.title, 200, true); taskText(t.description, 32000); taskCriteria(t.criteria)
   t.meta = taskMeta(t.meta)
+  t.execution = taskExecution(t.execution)
   if (t.archivedAt !== undefined && !timestamp(t.archivedAt)) throw new Error('Invalid archive timestamp.')
   if (t.issueRef && !normalizeIssueRef(t.issueRef)) throw new Error('Invalid task issue reference.')
   if (t.legacyNodeIds.some(id => !validId(id))) throw new Error('Invalid linked session.')
@@ -32,6 +33,7 @@ export function decodeTask(raw: string, expectedId: string): TaskRecord {
     if (!validId(r.id) || !validId(r.nodeId) || !validId(r.hostId) || !['implementation', 'review'].includes(r.role) ||
       !['queued', 'starting', 'working', 'waiting', 'idle', 'failed', 'reported', 'unknown'].includes(r.state) || !timestamp(r.createdAt) || !timestamp(r.updatedAt)) throw new Error('Invalid task run.')
     taskText(r.agentId, 150, true)
+    taskExecution({ agentId: r.agentId, model: r.model, effort: r.effort })
     if (r.plan !== undefined) taskText(r.plan, 32000)
     if (r.instructions !== undefined) taskText(r.instructions, 32000)
     if (r.accountId !== undefined) taskText(r.accountId, 150, true)

@@ -17,9 +17,11 @@ import { codexIdentityCaps } from './codex-identity-caps'
 import { prepareAgentLaunch, type AgentLaunchDialect } from './agent-launch'
 import { resolveTerminalProfile } from './terminal-profiles'
 import { findInPathString } from './exec-path'
+import type { AgentEffort } from '../shared/agents/effort'
 
 export interface BackgroundAgentRequest {
   cwd: string; nodeId: string; groupId?: string; title: string; agentId: string; model?: string; accountId?: string
+  effort?: AgentEffort
   issueRef?: import('../shared/github-issue-ref').IssueRef; brief: string; previousNodeIds: string[]
   mayDeliver(): Promise<boolean>
 }
@@ -60,7 +62,7 @@ export async function launchBackgroundAgent(d: WorkflowRuntimeDeps, p: Project, 
     const prepared = await prepareAgentLaunch({ kind: 'agent', action: 'start', agentId: request.agentId,
       prompt: `Read the complete task brief at ${file} and follow its instructions.`, permissionMode,
       ...(mintedSessionId ? { newSessionId: mintedSessionId } : {}) }, dialect, {
-      expectedAgentId: request.agentId, sharedIdentityAvailable: identity.shared, model: request.model,
+      expectedAgentId: request.agentId, sharedIdentityAvailable: identity.shared, model: request.model, effort: request.effort,
       codexApprovalValues: codex.approvalValues, codexNoDaemon: codex.noDaemon,
       windowsPowerShellPath: path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
       resolveExecutableKind: async program => {
@@ -76,14 +78,14 @@ export async function launchBackgroundAgent(d: WorkflowRuntimeDeps, p: Project, 
     command = prepared.command
   } else {
     command = assembleLaunchCommand({ agentId: request.agentId, customAgent, promptFile: file, permissionMode,
-      model: request.model, sessionId: mintedSessionId, sessionIdFlagSupported: supported, sharedIdentity: identity.shared,
+      model: request.model, effort: request.effort, sessionId: mintedSessionId, sessionIdFlagSupported: supported, sharedIdentity: identity.shared,
       launchCmdOverride,
       approvalCaps: { codexApprovalValues: codex.approvalValues, codexNoDaemon: codex.noDaemon } }, process.env).command
   }
   const node: CanvasNodeState = { id: request.nodeId, kind: 'terminal', title: request.title, titleAuto: false,
     color: config.color, group: null, parentId: request.groupId, position: { x: 24, y: 60 },
     size: { width: settings.defaultNodeWidth, height: settings.defaultNodeHeight }, cwd: request.cwd,
-    agentId: request.agentId, agentModel: request.model, agentSessionId: mintedSessionId, shell,
+    agentId: request.agentId, agentModel: request.model, agentEffort: request.effort, agentSessionId: mintedSessionId, shell,
     accountId: request.accountId ?? (base === 'claude' ? p.defaultAccountId : undefined), issueRef: request.issueRef, workflowManaged: true }
   await d.workspaceStore.editWorkflowProject(p.id, current => {
     const frame = request.groupId ? current.nodes.find(n => n.id === request.groupId) : undefined

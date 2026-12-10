@@ -38,6 +38,35 @@ beforeEach(async () => {
 afterEach(async () => { service.stop(); await service.idle(); await fs.rm(root, { recursive: true, force: true }) })
 
 describe('durable task lifecycle', () => {
+  it('persists editable launch defaults and keeps per-run overrides separate', async () => {
+    let task = unwrap(await service.create('project', { title: 'Configured task', execution: { agentId: 'claude', model: 'opus', effort: 'max' } }))
+    task = unwrap(await service.act('project', task.id, task.revision, { type: 'edit', title: task.title, description: task.description, criteria: task.criteria,
+      planFirst: false, autoReview: false, execution: { agentId: 'claude', model: 'sonnet', effort: 'high' } }))
+    expect((await new TaskStore().read(root, task.id)).execution).toEqual({ agentId: 'claude', model: 'sonnet', effort: 'high' })
+    task = await end(await start(task))
+    expect(latestTaskRun(task)).toMatchObject({ model: 'sonnet', effort: 'high' })
+    task = unwrap(await service.act('project', task.id, task.revision, { type: 'start', requestId: 'override', agentId: 'claude', model: 'opus', effort: 'low', workspace: 'current' }))
+    await service.idle()
+    task = await end(await read(task))
+    expect(latestTaskRun(task)).toMatchObject({ model: 'opus', effort: 'low' })
+    expect(task.execution).toEqual({ agentId: 'claude', model: 'sonnet', effort: 'high' })
+    task = unwrap(await service.act('project', task.id, task.revision, { type: 'start', requestId: 'cli-defaults', agentId: 'claude', model: null, effort: null, workspace: 'current' }))
+    await service.idle()
+    task = await end(await read(task))
+    const restored = await new TaskStore().read(root, task.id)
+    expect(latestTaskRun(restored)?.model).toBeUndefined()
+    expect(latestTaskRun(restored)?.effort).toBeUndefined()
+    expect(restored.runs.slice(0, 2).map(r => [r.model, r.effort])).toEqual([['sonnet', 'high'], ['opus', 'low']])
+  })
+  it('rejects unsupported execution settings before writing or launching', async () => {
+    expect(await service.create('project', { title: 'Unsupported', execution: { agentId: 'gemini', effort: 'high' } })).toMatchObject({ ok: false })
+    expect(unwrap(await service.list('project'))).toEqual([])
+    const task = await create()
+    expect(await service.act('project', task.id, task.revision, { type: 'start', requestId: 'bad-model', agentId: 'claude', model: 'model\n--extra-flag', workspace: 'current' })).toMatchObject({ ok: false })
+    expect(await service.act('project', task.id, task.revision, { type: 'start', requestId: 'bad-effort', agentId: 'codex', effort: 'max', workspace: 'current' })).toMatchObject({ ok: false })
+    expect((await read(task)).runs).toEqual([])
+    expect(deps.launch).not.toHaveBeenCalled()
+  })
   it('ends a turn without claiming completion, then records explicit acceptance with gaps', async () => {
     let task = await end(await start(await create()))
     expect(task.stage).toBe('in_progress'); expect(task.results).toEqual([])
@@ -54,7 +83,8 @@ describe('durable task lifecycle', () => {
     await end(correction)
   })
   it('requires plan approval and gives implementation a fresh run id', async () => {
-    let task = await start(await create(true)); const planning = latestTaskRun(task)!
+    let task = await start(unwrap(await service.create('project', { title: 'Plan before changes', planFirst: true, execution: { agentId: 'claude', model: 'opus', effort: 'max' } }))); const planning = latestTaskRun(task)!
+    expect(planning).toMatchObject({ model: 'opus', effort: 'max' })
     expect(await service.report('project', task.id, planning.id, 'Trying to bypass planning')).toMatchObject({ ok: false })
     const file = path.join(root, 'plan.json'); await fs.writeFile(file, JSON.stringify({ plan: 'Inspect, implement, then verify.' }))
     expect(await service.control('project', planning.nodeId, { action: 'plan', file }, false)).toMatchObject({ ok: false })
@@ -66,6 +96,7 @@ describe('durable task lifecycle', () => {
     task = await read(task)
     expect(task.runs.map(r => r.id)).toEqual([planning.id, 'approved-run'])
     expect(latestTaskRun(task)!.planApprovedAt).toBeDefined()
+    expect(latestTaskRun(task)).toMatchObject({ model: 'opus', effort: 'max' })
     expect(await service.report('project', task.id, planning.id, 'Late old run report')).toMatchObject({ ok: false })
     expect(await service.report('project', task.id, 'approved-run', 'Result')).toMatchObject({ ok: true })
     await end(task)
@@ -102,7 +133,7 @@ describe('durable task lifecycle', () => {
   })
   it('starts automatic review only after a reported implementation settles, and ignores old-session events', async () => {
     deps.settled = async nodeId => states.get(nodeId)?.state === 'done'
-    let task = unwrap(await service.create('project', { title: 'Review this outcome', autoReview: true }))
+    let task = unwrap(await service.create('project', { title: 'Review this outcome', autoReview: true, execution: { agentId: 'claude', model: 'sonnet', effort: 'high' } }))
     task = await start(task)
     const implementation = latestTaskRun(task)!
     states.set(implementation.nodeId, { state: 'working', verified: true })
@@ -116,7 +147,7 @@ describe('durable task lifecycle', () => {
     service.onAgentEvent({ kind: 'state', agentId: 'claude', nodeId: implementation.nodeId, state: 'done', verified: true })
     await service.idle()
     task = await read(task)
-    expect(latestTaskRun(task)).toMatchObject({ role: 'review', state: 'working' })
+    expect(latestTaskRun(task)).toMatchObject({ role: 'review', state: 'working', model: 'sonnet', effort: 'high' })
     expect(deps.launch).toHaveBeenCalledTimes(2)
     const revision = task.revision
     service.onAgentEvent({ kind: 'state', agentId: 'claude', nodeId: implementation.nodeId, state: 'done', verified: true, errored: true })
